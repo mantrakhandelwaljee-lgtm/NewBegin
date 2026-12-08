@@ -3,7 +3,9 @@
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import { MODES, type Mode, type Stop } from "@/lib/types";
+import { stopPlace } from "@/lib/photo-url";
 import Icon from "./icons";
+import { PhotoImage } from "./PhotoField";
 import PlacePreviewCard from "./PlacePreviewCard";
 import StopSheet from "./StopSheet";
 import { Sheet } from "./ui";
@@ -58,6 +60,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
 
   const closed = data.trip.status === "closed";
   const stops = data.stops;
+  const editedPlace = editing ? stopPlace(data.trip.code, editing, data.trip.isDemo) : null;
   const {
     previewTarget,
     showPreview,
@@ -153,7 +156,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
         </div>
 
         {view === "map" ? (
-          <RouteMap stops={stops} />
+          <RouteMap stops={stops} code={data.trip.code} demo={data.trip.isDemo} />
         ) : stops.length === 0 ? (
           <p className="muted small">No stops yet. Add the first one.</p>
         ) : (
@@ -169,15 +172,17 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
               const mode = MODES.find((option) => option.id === modeOf(stop));
               const times = [humanTime(stop.arriveOn), humanTime(stop.departOn)].filter(Boolean).join(" → ");
               const stay = stayLabel(stop);
+              const place = stopPlace(data.trip.code, stop, data.trip.isDemo);
+              const canOpen = !closed || Boolean(place.src);
               const meta = [times, stay].filter(Boolean).join(" · ") || undefined;
 
               return (
                 <div key={stop.id}>
                   <div
-                    className={`stop ${closed ? "" : "stop-tap"}`}
-                    role={closed ? undefined : "button"}
+                    className={`stop ${canOpen ? "stop-tap" : ""}`}
+                    role={canOpen ? "button" : undefined}
                     tabIndex={0}
-                    aria-label={closed ? `${stop.name} stop details` : `Edit ${stop.name}`}
+                    aria-label={canOpen ? `${closed ? "View" : "Edit"} ${stop.name}` : `${stop.name} stop details`}
                     onPointerDown={markPointerDown}
                     onPointerEnter={(event) => {
                       if (event.pointerType !== "touch") {
@@ -193,10 +198,10 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
                     onBlur={scheduleClose}
                     onClick={() => {
                       hidePreview();
-                      if (!closed) setEditing(stop);
+                      if (canOpen) setEditing(stop);
                     }}
                     onKeyDown={(event) => {
-                      if (closed) return;
+                      if (!canOpen) return;
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
                         hidePreview();
@@ -214,6 +219,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
                       <p className="stop-meta">{meta || "No times yet"}</p>
                       {stop.note ? <p className="stop-note">{stop.note}</p> : null}
                     </div>
+                    {place.src ? <PhotoImage src={place.src} alt={place.alt} className="place-thumbnail" /> : null}
                     {!closed ? <Icon name="right" size={15} className="stop-chevron" /> : null}
                   </div>
 
@@ -262,10 +268,17 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
         </div>
       </Sheet>
 
-      {editing ? (
+      {editing && closed && editedPlace?.src ? (
+        <Sheet open title={editing.name} onClose={() => setEditing(null)}>
+          <PhotoImage src={editedPlace.src} alt={editedPlace.alt} className="photo-edit-preview" />
+          {editedPlace.description ? <p className="small">{editedPlace.description}</p> : null}
+        </Sheet>
+      ) : editing && !closed ? (
         <StopSheet
           key={editing.id}
           stop={editing}
+          code={data.trip.code}
+          demo={data.trip.isDemo}
           stops={stops}
           index={stops.findIndex((row) => row.id === editing.id)}
           onMove={async (delta) => {
@@ -294,6 +307,8 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
         <StopSheet
           key="new-stop"
           stop={null}
+          code={data.trip.code}
+          demo={data.trip.isDemo}
           stops={stops}
           onClose={() => setAdding(false)}
           onSaved={async () => {
@@ -305,7 +320,12 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
         />
       ) : null}
 
-      <PlacePreviewCard target={previewTarget} onKeepOpen={keepPreviewOpen} onClose={scheduleClose} />
+      <PlacePreviewCard
+        target={previewTarget}
+        place={previewTarget ? stopPlace(data.trip.code, previewTarget.stop, data.trip.isDemo) : undefined}
+        onKeepOpen={keepPreviewOpen}
+        onClose={scheduleClose}
+      />
     </div>
   );
 }

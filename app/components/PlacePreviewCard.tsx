@@ -19,10 +19,12 @@ const VIEWPORT_PAD = 12;
 
 export default function PlacePreviewCard({
   target,
+  place,
   onKeepOpen,
   onClose,
 }: {
   target: PreviewTarget | null;
+  place?: { src?: string; alt: string; description: string };
   onKeepOpen: () => void;
   onClose: () => void;
 }) {
@@ -38,17 +40,16 @@ export default function PlacePreviewCard({
     setMounted(true);
   }, []);
 
-  const stopName = target?.stop.name ?? "";
+  const stopName = place?.src ? "" : target?.stop.name ?? "";
 
   useEffect(() => {
+    setImageReady(false);
+    setImageBroken(false);
     if (!stopName) {
       setPreview(null);
       setLoading(false);
       return;
     }
-
-    setImageBroken(false);
-    setImageReady(false);
 
     const hit = cachedPlacePreview(stopName);
     if (hit !== undefined) {
@@ -66,7 +67,7 @@ export default function PlacePreviewCard({
       setLoading(false);
     });
     return () => controller.abort();
-  }, [stopName]);
+  }, [stopName, place?.src]);
 
   useLayoutEffect(() => {
     if (!target || !mounted) return;
@@ -100,7 +101,7 @@ export default function PlacePreviewCard({
 
   const { stop, index, total, meta } = target;
   const roleLabel = index === 0 ? "Start" : index === total - 1 ? "Destination" : `Stop ${index + 1}`;
-  const showImage = Boolean(preview?.imageUrl && !imageBroken);
+  const imageUrl = place?.src ?? preview?.imageUrl;
 
   return createPortal(
     <aside
@@ -118,11 +119,11 @@ export default function PlacePreviewCard({
     >
       {loading ? (
         <div className="place-preview-media place-preview-skeleton" aria-hidden />
-      ) : showImage && preview?.imageUrl ? (
+      ) : imageUrl && !imageBroken ? (
         <div className="place-preview-media">
           <img
-            src={preview.imageUrl}
-            alt={preview.title}
+            src={imageUrl}
+            alt={place?.src ? place.alt : preview?.title ?? stop.name}
             className={imageReady ? "is-ready" : ""}
             loading="eager"
             referrerPolicy="no-referrer"
@@ -166,14 +167,14 @@ export default function PlacePreviewCard({
           </div>
         ) : (
           <p className="place-preview-summary">
-            {preview?.summary ?? "No place summary found for this stop yet."}
+            {(place?.src && place.description) || preview?.summary || "No place summary found for this stop yet."}
           </p>
         )}
 
-        {meta || stop.note ? (
+        {meta || (!place?.src && stop.note) ? (
           <div className="place-preview-trip">
             {meta ? <p className="tiny muted">{meta}</p> : null}
-            {stop.note ? <p className="place-preview-note">{stop.note}</p> : null}
+            {!place?.src && stop.note ? <p className="place-preview-note">{stop.note}</p> : null}
           </div>
         ) : null}
       </div>

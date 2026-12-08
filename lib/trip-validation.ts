@@ -1,38 +1,19 @@
+import { isDay } from "./dates";
 import { badRequest } from "./errors";
-import { MODES, type Day, type Mode } from "./types";
+import { cleanName, cleanText } from "./text-input";
+import { MODES, type Mode } from "./types";
 
-const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const STOP_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/;
 const UPI_RE = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/;
 const SUPPORTED_CURRENCIES = new Set(["INR", "USD", "EUR", "GBP", "AED", "SGD"]);
 
-/** Validates a YYYY-MM-DD calendar day string. */
-export function isDay(value: unknown): value is Day {
-  if (typeof value !== "string" || !DAY_PATTERN.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
-}
+export { cleanName, cleanText, isDay };
 
 /** Validates and normalizes a supported 3-letter currency code. */
 export function cleanCurrency(value: unknown): string {
   const currency = String(value).toUpperCase();
   if (!SUPPORTED_CURRENCIES.has(currency)) throw badRequest("Choose a supported trip currency");
   return currency;
-}
-
-/** Trims and normalizes display names, enforcing non-empty length <= 40. */
-export function cleanName(raw: unknown, label = "name"): string {
-  const name = String(raw ?? "").trim().replace(/\s+/g, " ");
-  if (name.length < 1) throw badRequest(`Please enter a ${label}`);
-  if (name.length > 40) throw badRequest(`That ${label} is too long`);
-  return name;
-}
-
-/** Sanitizes optional multi-line notes, returning null when blank. */
-export function cleanText(raw: unknown, max = 400): string | null {
-  if (raw === null || raw === undefined) return null;
-  const text = String(raw).trim();
-  return text ? text.slice(0, max) : null;
 }
 
 /** Validates an optional UPI Virtual Payment Address (name@bank). */
@@ -69,4 +50,3 @@ export function validateStay(arrival: string | null, departure: string | null): 
 export function money(paise: number): string {
   return `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 }
-

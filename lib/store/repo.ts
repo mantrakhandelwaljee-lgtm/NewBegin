@@ -1,8 +1,12 @@
+import type { PhotoKind } from "../photo-url";
 import type { Activity, Expense, ExpenseParticipant, ExpenseWithLinks, Member, Stop, Trip } from "../types";
 
 export type Patch<T> = Partial<Omit<T, "id">>;
 
+export type PhotoWrite = { photo?: Buffer | null };
+
 export interface Repo {
+  photo(kind: PhotoKind, tripId: string, id: string): Promise<Buffer | null>;
   /** Serialize a trip's read/modify/write operation in one database transaction. */
   withTrip<T>(code: string, work: (repo: Repo) => Promise<T>): Promise<T>;
   insertTrip(trip: Trip): Promise<void>;
@@ -23,17 +27,17 @@ export interface Repo {
   deleteMember(id: string): Promise<void>;
 
   stops(tripId: string): Promise<Stop[]>;
-  insertStop(stop: Stop): Promise<void>;
-  updateStop(id: string, patch: Patch<Stop>, expectVersion?: number): Promise<boolean>;
+  insertStop(stop: Stop & PhotoWrite): Promise<void>;
+  updateStop(id: string, patch: Patch<Stop> & PhotoWrite, expectVersion?: number): Promise<boolean>;
   deleteStop(id: string): Promise<void>;
   /** Reorders in one write so nobody ever sees a half-renumbered route. */
   reorderStops(tripId: string, orderedIds: string[]): Promise<void>;
 
   expenses(tripId: string): Promise<ExpenseWithLinks[]>;
-  insertExpense(expense: Expense, participants: ExpenseParticipant[]): Promise<void>;
+  insertExpense(expense: Expense & PhotoWrite, participants: ExpenseParticipant[]): Promise<void>;
   updateExpense(
     id: string,
-    patch: Patch<Expense>,
+    patch: Patch<Expense> & PhotoWrite,
     participants: ExpenseParticipant[] | null,
     expectVersion?: number,
   ): Promise<boolean>;

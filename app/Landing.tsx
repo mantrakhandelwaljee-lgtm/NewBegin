@@ -106,7 +106,7 @@ export default function Landing() {
   return (
     <>
       <ScrollScene />
-      <main className="wrap wrap-wide">
+      <main id="main-content" tabIndex={-1} className="wrap wrap-wide">
         <header className="row-between" style={{ marginBottom: 22 }}>
           <span className="wordmark">
             Trip<em>Split</em>
@@ -317,7 +317,7 @@ export default function Landing() {
                 <div className="row form-split" style={{ gap: 10 }}>
                   <Field label="Your PIN" htmlFor="admin-pin" hint="4 digits — your way back in.">
                     <input
-                      id="admin-pin"
+                      id="admin-pin" aria-describedby="admin-pin-hint"
                       className="input"
                       inputMode="numeric"
                       pattern="[0-9]{4}"
@@ -376,7 +376,7 @@ export default function Landing() {
                   <div className="input-icon">
                     <Icon name="route" size={15} />
                     <input
-                      id="join-code"
+                      id="join-code" aria-describedby="join-code-hint"
                       className="input"
                       value={joinCode}
                       onChange={(event) => setJoinCode(event.target.value.toUpperCase())}
@@ -402,7 +402,7 @@ export default function Landing() {
                 </Field>
                 <Field label="Your PIN" htmlFor="join-pin" hint="4 digits. Already on this trip? The same PIN lets you back in.">
                   <input
-                    id="join-pin"
+                    id="join-pin" aria-describedby="join-pin-hint"
                     className="input"
                     inputMode="numeric"
                     pattern="[0-9]{4}"

@@ -1,6 +1,7 @@
+import type { PhotoKind } from "../photo-url";
 import { randomUUID } from "node:crypto";
 import type { Activity, Expense, ExpenseParticipant, ExpenseWithLinks, Member, Stop, Trip } from "../types";
-import type { Patch, Repo } from "./repo";
+import type { Patch, PhotoWrite, Repo } from "./repo";
 
 /**
  * Zero-setup store for local development and the test suite. The Postgres store
@@ -9,8 +10,8 @@ import type { Patch, Repo } from "./repo";
 export class MemoryRepo implements Repo {
   private trips = new Map<string, Trip>();
   private memberRows = new Map<string, Member>();
-  private stopRows = new Map<string, Stop>();
-  private expenseRows = new Map<string, Expense>();
+  private stopRows = new Map<string, Stop & PhotoWrite>();
+  private expenseRows = new Map<string, Expense & PhotoWrite>();
   private links = new Map<string, ExpenseParticipant[]>();
   private activityRows: Activity[] = [];
   private queue: Promise<void> = Promise.resolve();
@@ -115,18 +116,23 @@ export class MemoryRepo implements Repo {
     return this.patchRow(this.memberRows, id, patch, expectVersion);
   }
 
+  async photo(kind: PhotoKind, tripId: string, id: string) {
+    const row = (kind === "stops" ? this.stopRows : this.expenseRows).get(id);
+    return row?.tripId === tripId && row.photo ? Buffer.from(row.photo) : null;
+  }
+
   async stops(tripId: string) {
     return [...this.stopRows.values()]
       .filter((stop) => stop.tripId === tripId)
       .sort((a, b) => a.position - b.position)
-      .map((stop) => structuredClone(stop));
+      .map(({ photo, ...stop }) => ({ ...stop, hasPhoto: Boolean(photo) }));
   }
 
-  async insertStop(stop: Stop) {
+  async insertStop(stop: Stop & PhotoWrite) {
     this.stopRows.set(stop.id, structuredClone(stop));
   }
 
-  async updateStop(id: string, patch: Patch<Stop>, expectVersion?: number) {
+  async updateStop(id: string, patch: Patch<Stop> & PhotoWrite, expectVersion?: number) {
     return this.patchRow(this.stopRows, id, patch, expectVersion);
   }
 
@@ -147,20 +153,21 @@ export class MemoryRepo implements Repo {
   async expenses(tripId: string) {
     return [...this.expenseRows.values()]
       .filter((expense) => expense.tripId === tripId)
-      .map((expense) => ({
-        ...structuredClone(expense),
+      .map(({ photo, ...expense }) => ({
+        ...expense,
+        hasPhoto: Boolean(photo),
         participants: structuredClone(this.links.get(expense.id) ?? []),
       }));
   }
 
-  async insertExpense(expense: Expense, participants: ExpenseParticipant[]) {
+  async insertExpense(expense: Expense & PhotoWrite, participants: ExpenseParticipant[]) {
     this.expenseRows.set(expense.id, structuredClone(expense));
     this.links.set(expense.id, structuredClone(participants));
   }
 
   async updateExpense(
     id: string,
-    patch: Patch<Expense>,
+    patch: Patch<Expense> & PhotoWrite,
     participants: ExpenseParticipant[] | null,
     expectVersion?: number,
   ) {

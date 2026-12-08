@@ -20,6 +20,11 @@ it("the real Postgres schema accepts weighted splits, reruns safely, and denies 
     const timed = await db.query<{ occurred_at: Date }>("select occurred_at from expenses where id=$1", [bill]);
     assert.equal(new Date(timed.rows[0].occurred_at).toISOString(), "2026-12-01T06:30:00.000Z");
     await db.query("insert into expense_participants(id,expense_id,member_id,weight) values('00000000-0000-4000-8000-000000000004',$1,$2,2)", [bill, person]);
+    const imageBytes = new Uint8Array([255, 216, 255, 217]);
+    await db.query("update expenses set photo = $1 where id = $2", [imageBytes, bill]);
+    const saved = await db.query<{ photo: Uint8Array }>("select photo from expenses where id = $1", [bill]);
+    assert.deepEqual(saved.rows[0].photo, imageBytes);
+    await assert.rejects(db.query("update expenses set photo = $1 where id = $2", [new Uint8Array(900001), bill]), /check constraint/);
     const flags = await db.query<{ relrowsecurity: boolean }>("select relrowsecurity from pg_class where relname in ('trips','trip_members','stops','expenses','expense_participants','activity') and relnamespace='public'::regnamespace");
     assert.equal(flags.rows.length, 6);
     assert.ok(flags.rows.every((row) => row.relrowsecurity));

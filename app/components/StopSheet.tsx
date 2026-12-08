@@ -2,13 +2,17 @@
 
 import { useState } from "react";
 import { MODES, type Mode, type Stop } from "@/lib/types";
+import { photoUrl, stopPlace } from "@/lib/photo-url";
 import Icon from "./icons";
+import PhotoField from "./PhotoField";
 import { Field, Sheet } from "./ui";
 import type { TabProps } from "./types";
 
 /** Modal sheet for creating, editing, reordering, or deleting a route stop. */
 export default function StopSheet({
   stop,
+  code,
+  demo,
   stops,
   index = 0,
   onMove,
@@ -18,6 +22,8 @@ export default function StopSheet({
   mutate,
 }: {
   stop: Stop | null;
+  code: string;
+  demo?: boolean;
   stops: Stop[];
   index?: number;
   onMove?: (delta: number) => Promise<boolean>;
@@ -32,6 +38,8 @@ export default function StopSheet({
   const [arriveOn, setArriveOn] = useState(stop?.arriveOn ?? "");
   const [departOn, setDepartOn] = useState(stop?.departOn ?? "");
   const [note, setNote] = useState(stop?.note ?? "");
+  const [photo, setPhoto] = useState<string | null>();
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
   const [afterId, setAfterId] = useState(stops[stops.length - 2]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +50,7 @@ export default function StopSheet({
         className="stack"
         onSubmit={async (event) => {
           event.preventDefault();
+          if (preparingPhoto) return;
           setBusy(true);
           setError(null);
           const ok = stop
@@ -53,6 +62,7 @@ export default function StopSheet({
                   arriveOn: arriveOn || null,
                   departOn: departOn || null,
                   note,
+                  photo,
                   version: stop.version,
                 },
               })
@@ -64,6 +74,7 @@ export default function StopSheet({
                   arriveOn: arriveOn || null,
                   departOn: departOn || null,
                   note,
+                  photo,
                   afterStopId: afterId || null,
                 },
               });
@@ -91,6 +102,7 @@ export default function StopSheet({
           >
             <select
               id="after-stop"
+              aria-describedby="after-stop-hint"
               className="select"
               value={afterId}
               onChange={(event) => setAfterId(event.target.value)}
@@ -154,12 +166,25 @@ export default function StopSheet({
         >
           <textarea
             id="stop-note"
+            aria-describedby="stop-note-hint"
             className="textarea"
             rows={3}
             value={note}
             onChange={(event) => setNote(event.target.value)}
           />
         </Field>
+
+        <PhotoField
+          id="stop-photo"
+          label="Place photo (optional)"
+          value={photo}
+          onChange={setPhoto}
+          current={stop ? photoUrl(code, "stops", stop) : undefined}
+          sample={stop ? stopPlace(code, { ...stop, hasPhoto: false }, demo).src : undefined}
+          preparing={preparingPhoto}
+          onPreparing={setPreparingPhoto}
+          disabled={busy}
+        />
 
         {error ? (
           <p className="small" role="alert" style={{ color: "var(--warn)" }}>
@@ -224,7 +249,7 @@ export default function StopSheet({
           ) : (
             <span />
           )}
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary" disabled={busy || preparingPhoto}>
             {busy ? "Saving…" : stop ? "Save stop" : "Add stop"}
           </button>
         </div>
@@ -232,4 +257,3 @@ export default function StopSheet({
     </Sheet>
   );
 }
-

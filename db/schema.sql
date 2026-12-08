@@ -84,6 +84,9 @@ alter table trip_members add column if not exists locked_until timestamptz;
 alter table expense_participants add column if not exists weight integer not null default 1;
 -- Existing expenses have no time and continue to use inclusive calendar days.
 alter table expenses add column if not exists occurred_at timestamptz;
+-- Keep private attachment bytes on their parent row so deletes clean them up.
+alter table stops add column if not exists photo bytea check (octet_length(photo) <= 900000);
+alter table expenses add column if not exists photo bytea check (octet_length(photo) <= 900000);
 
 create table if not exists activity (
   id uuid primary key,

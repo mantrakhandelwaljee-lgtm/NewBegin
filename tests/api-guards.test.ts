@@ -2,8 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { readJson, requireVersion } from "../lib/api";
-import { openPin, publicMember, publicMembers, requirePin, sealPin } from "../lib/pin";
-import { sessionSecret } from "../lib/session";
+import { openPin, publicMember, publicMembers, requirePin, sealPin } from "../lib/member-pin";
+import { signingSecret } from "../lib/session";
 import { MemoryRepo } from "../lib/store/memory";
 import { setRepo } from "../lib/store";
 import { POST as postDemo } from "../app/api/demo/route";
@@ -12,10 +12,10 @@ import { PUT as reorderStopsRoute } from "../app/api/trips/[code]/stops/route";
 import type { Member } from "../lib/types";
 
 describe("API guards and route contracts", () => {
-  it("readJson enforces object bodies and 256 KB size limits", async () => {
+  it("readJson enforces object bodies and 2 MB size limits", async () => {
     const tooBig = new NextRequest("https://tripsplit.example/api/trips", {
       method: "POST",
-      headers: { "content-type": "application/json", "content-length": String(300_000) },
+      headers: { "content-type": "application/json", "content-length": String(2_200_000) },
       body: JSON.stringify({ name: "Ok" }),
     });
     await assert.rejects(readJson(tooBig), (error: { status?: number }) => error.status === 413);
@@ -23,7 +23,7 @@ describe("API guards and route contracts", () => {
     const hugeBody = new NextRequest("https://tripsplit.example/api/trips", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ note: "x".repeat(270_000) }),
+      body: JSON.stringify({ note: "x".repeat(2_200_000) }),
     });
     await assert.rejects(readJson(hugeBody), (error: { status?: number }) => error.status === 413);
 
@@ -105,7 +105,7 @@ describe("PIN cryptography and member redaction", () => {
     assert.equal(openPin(null), null);
     assert.equal(openPin("not-valid"), null);
 
-    const [iv, tag, body] = sealed.split(".");
+    const [iv, tag] = sealed.split(".");
     const tamperedBody = `${iv}.${tag}.${Buffer.from("xxxx").toString("base64")}`;
     assert.equal(openPin(tamperedBody), null);
   });
@@ -146,9 +146,9 @@ describe("PIN cryptography and member redaction", () => {
     try {
       (process.env as Record<string, string | undefined>).NODE_ENV = "production";
       process.env.SESSION_SECRET = "too-short";
-      assert.throws(() => sessionSecret(), /at least 32 characters/);
+      assert.throws(() => signingSecret(), /at least 32 characters/);
       process.env.SESSION_SECRET = "a".repeat(32);
-      assert.equal(sessionSecret(), "a".repeat(32));
+      assert.equal(signingSecret(), "a".repeat(32));
     } finally {
       (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
       if (prevSecret === undefined) delete process.env.SESSION_SECRET;

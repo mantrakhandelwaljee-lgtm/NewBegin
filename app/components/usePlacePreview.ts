@@ -119,4 +119,3 @@ export function usePlacePreview() {
     hidePreview,
   };
 }
-

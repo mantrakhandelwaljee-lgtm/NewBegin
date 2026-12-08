@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { CATEGORIES, type ExpenseWithLinks } from "@/lib/types";
 import { formatPaise } from "@/lib/money";
+import { photoUrl } from "@/lib/photo-url";
 import ExpenseSheet from "./ExpenseSheet";
-import { Empty, Field } from "./ui";
 import Icon from "./icons";
+import { PhotoImage } from "./PhotoField";
+import { Empty, Field, Sheet } from "./ui";
 import type { TabProps } from "./types";
 
 export default function ExpensesTab({ data, mutate, onToast }: TabProps) {
@@ -16,6 +18,7 @@ export default function ExpensesTab({ data, mutate, onToast }: TabProps) {
   const [pulseId, setPulseId] = useState<string | null>(null);
   const seen = useRef<Set<string> | null>(null);
   const closed = data.trip.status === "closed";
+  const editingReceipt = editing ? photoUrl(data.trip.code, "expenses", editing) : undefined;
 
   // A new expense (added here or by someone else, seen on the next poll) flashes once.
   useEffect(() => {
@@ -35,6 +38,7 @@ export default function ExpensesTab({ data, mutate, onToast }: TabProps) {
 
   const currency = data.trip.currency;
   const allRows = data.ledger.expenses;
+  const expensesById = new Map(data.expenses.map((expense) => [expense.id, expense]));
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const rows = allRows
     .filter(
@@ -128,11 +132,19 @@ export default function ExpensesTab({ data, mutate, onToast }: TabProps) {
         <div className="list stagger">
           {rows.map((row) => {
             const category = CATEGORIES.find((item) => item.id === row.category);
+            const expense = expensesById.get(row.id);
+            const receipt = expense && photoUrl(data.trip.code, "expenses", expense);
+            const readOnly = closed && !receipt;
+
             const content = (
               <>
-                <span className={`tile ${row.category}`} aria-hidden>
-                  <Icon name={category?.icon ?? "box"} size={20} />
-                </span>
+                {receipt ? (
+                  <PhotoImage src={receipt} alt="Receipt attached" className="receipt-thumbnail" />
+                ) : (
+                  <span className={`tile ${row.category}`} aria-hidden>
+                    <Icon name={category?.icon ?? "box"} size={20} />
+                  </span>
+                )}
                 <div className="grow">
                   <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                     <strong style={{ fontSize: 15.5 }}>{row.title}</strong>
@@ -148,7 +160,7 @@ export default function ExpensesTab({ data, mutate, onToast }: TabProps) {
               </>
             );
 
-            if (closed) {
+            if (readOnly) {
               return (
                 <div key={row.id} className="item">
                   {content}
@@ -162,7 +174,7 @@ export default function ExpensesTab({ data, mutate, onToast }: TabProps) {
                 type="button"
                 className={`item item-hover ${pulseId === row.id ? "pulse" : ""}`}
                 style={{ textAlign: "left", cursor: "pointer", width: "100%" }}
-                onClick={() => setEditing(data.expenses.find((expense) => expense.id === row.id) ?? null)}
+                onClick={() => setEditing(expense ?? null)}
               >
                 {content}
               </button>
@@ -193,7 +205,15 @@ export default function ExpensesTab({ data, mutate, onToast }: TabProps) {
         />
       ) : null}
 
-      {editing ? (
+      {editing && closed && editingReceipt ? (
+        <Sheet open title={`Receipt for ${editing.title}`} onClose={() => setEditing(null)}>
+          <PhotoImage
+            src={editingReceipt}
+            alt={`Receipt for ${editing.title}`}
+            className="photo-edit-preview receipt-preview"
+          />
+        </Sheet>
+      ) : editing && !closed ? (
         <ExpenseSheet
           key={editing.id}
           expense={editing}

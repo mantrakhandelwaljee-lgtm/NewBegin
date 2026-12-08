@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import { CATEGORIES, type Category, type ExpenseWithLinks, type Member, type SplitMode } from "@/lib/types";
 import { activeOn, bySeniority, splitEqual, splitShares } from "@/lib/ledger";
 import { formatPaise, paiseToInput, parsePaise } from "@/lib/money";
+import { photoUrl } from "@/lib/photo-url";
 import { Field, Sheet } from "./ui";
 import Icon from "./icons";
+import PhotoField from "./PhotoField";
 import { isTripAdmin, type TabProps } from "./types";
 
 function defaultDate(data: TabProps["data"]): string {
@@ -84,6 +86,8 @@ export default function ExpenseSheet({
   const [splitMode, setSplitMode] = useState<SplitMode>(expense?.splitMode ?? "equal");
   const [isFixed, setIsFixed] = useState(expense?.isFixed ?? false);
   const [note, setNote] = useState(expense?.note ?? "");
+  const [photo, setPhoto] = useState<string | null>();
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -176,6 +180,7 @@ export default function ExpenseSheet({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (preparingPhoto) return;
     setBusy(true);
     setError(null);
 
@@ -198,6 +203,7 @@ export default function ExpenseSheet({
       shareWeights: splitMode === "shares" ? weights : undefined,
       isFixed,
       note: note || null,
+      photo,
       version: expense?.version,
     };
 
@@ -512,6 +518,17 @@ export default function ExpenseSheet({
           />
         </Field>
 
+        <PhotoField
+          id="expense-photo"
+          label="Receipt image (optional)"
+          value={photo}
+          onChange={setPhoto}
+          current={expense ? photoUrl(data.trip.code, "expenses", expense) : undefined}
+          preparing={preparingPhoto}
+          onPreparing={setPreparingPhoto}
+          disabled={busy}
+        />
+
         {error ? (
           <p className="small" role="alert" style={{ color: "var(--warn)" }}>
             {error}
@@ -543,7 +560,7 @@ export default function ExpenseSheet({
           ) : (
             <span />
           )}
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary" disabled={busy || preparingPhoto}>
             {busy ? "Saving…" : expense ? "Save expense" : "Add expense"}
           </button>
         </div>

@@ -2,6 +2,7 @@ export class MoneyError extends Error {}
 
 /** Parses "1,234.5" or 1234.5 into integer paise. Rejects anything finer than a paisa. */
 export function parsePaise(input: string | number): number {
+  if (typeof input !== "string" && typeof input !== "number") throw new MoneyError("Enter a numeric amount");
   const raw = typeof input === "number" ? String(input) : input.trim().replace(/[₹,\s]/g, "");
   if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
     throw new MoneyError("Enter an amount like 1250 or 1250.50");

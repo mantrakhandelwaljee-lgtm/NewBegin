@@ -1,5 +1,7 @@
 "use client";
 
+import { photoUrl } from "@/lib/photo-url";
+
 import { useEffect, useState } from "react";
 import { CATEGORIES } from "@/lib/types";
 import { formatPaise } from "@/lib/money";
@@ -119,6 +121,7 @@ export default function SettleTab({ data, mutate, onToast }: TabProps) {
   const ledger = data.ledger;
   const currency = data.trip.currency;
   const closed = data.trip.status === "closed";
+  const receipts = new Map(data.expenses.map((expense) => [expense.id, photoUrl(data.trip.code, "expenses", expense)]));
   const isAdmin = isTripAdmin(data);
 
   const daily = spendingWindow(ledger.dayTotals, data.trip.startDay, data.trip.endDay, spendPage);
@@ -418,6 +421,17 @@ export default function SettleTab({ data, mutate, onToast }: TabProps) {
               <p className="tiny muted">
                 {row.occurredOn} · {row.paidByName} paid · {row.participants.map((person) => person.name).join(", ")}
               </p>
+              {receipts.get(row.id) ? (
+                <a
+                  href={receipts.get(row.id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`View receipt for ${row.title} (opens in a new tab)`}
+                  className="receipt-link"
+                >
+                  View receipt
+                </a>
+              ) : null}
             </div>
           ))}
         </div>

@@ -102,6 +102,7 @@ export interface Member {
 }
 
 export interface Stop {
+  hasPhoto?: boolean;
   id: string;
   tripId: string;
   name: string;
@@ -115,6 +116,7 @@ export interface Stop {
 }
 
 export interface Expense {
+  hasPhoto?: boolean;
   id: string;
   tripId: string;
   title: string;

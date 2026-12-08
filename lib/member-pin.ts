@@ -1,30 +1,33 @@
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 import { ApiError, badRequest } from "./errors";
-import { sessionSecret } from "./session";
+import { signingSecret } from "./session";
 import type { Repo } from "./store";
 import type { Member } from "./types";
+
+const deriveKey = promisify(scrypt);
 
 export const PIN_RE = /^\d{4}$/;
 export const MAX_PIN_FAILS = 5;
 export const PIN_LOCK_MS = 5 * 60 * 1000;
 
+/**
+ * The hash verifies a rejoin; this sealed copy lets the owner see their own PIN again.
+ * AES-GCM keeps a database dump from handing out everyone's rejoin token.
+ */
 let cachedSecret: string | undefined;
-let cachedPinKey: Buffer | undefined;
+let encryptionKey: Buffer | undefined;
 
 function pinKey(): Buffer {
-  const secret = sessionSecret();
-  if (!cachedPinKey || cachedSecret !== secret) {
-    cachedPinKey = scryptSync(secret, "tripsplit-pin-v1", 32);
+  const secret =
+    process.env.NODE_ENV === "production"
+      ? signingSecret()
+      : process.env.SESSION_SECRET ?? "tripsplit-dev-pin";
+  if (!encryptionKey || cachedSecret !== secret) {
+    encryptionKey = scryptSync(secret, "tripsplit-pin-v1", 32);
     cachedSecret = secret;
   }
-  return cachedPinKey;
-}
-
-/** Validates that a PIN is exactly 4 numeric digits. */
-export function requirePin(value: unknown): string {
-  const pin = String(value ?? "").trim();
-  if (!PIN_RE.test(pin)) throw badRequest("Your PIN has to be 4 digits");
-  return pin;
+  return encryptionKey;
 }
 
 /** Seals a 4-digit PIN with AES-256-GCM so only the owner can recover it from server state. */
@@ -51,22 +54,30 @@ export function openPin(sealed: string | null | undefined): string | null {
   }
 }
 
-function hashPin(tripId: string, name: string, pin: string): string {
-  return scryptSync(pin, `${tripId}|${name.trim().toLowerCase()}`, 32).toString("hex");
+async function hashPin(tripId: string, name: string, pin: string) {
+  const derived = await deriveKey(pin, `${tripId}|${name.trim().toLowerCase()}`, 32);
+  return derived as Buffer;
 }
 
-/** Builds the stored hash and sealed recovery payload for a validated 4-digit PIN. */
-export function pinFields(tripId: string, name: string, pin: string) {
+/** Validates a 4-digit PIN and builds its stored hash and sealed recovery payload. */
+export async function pinFields(tripId: string, name: string, pin: string) {
   const clean = requirePin(pin);
-  return { pinHash: hashPin(tripId, name, clean), pinSealed: sealPin(clean) };
+  return { pinHash: (await hashPin(tripId, name, clean)).toString("hex"), pinSealed: sealPin(clean) };
 }
 
 /** Constant-time verification of a member's 4-digit PIN. */
-export function pinMatches(member: Member, tripId: string, name: string, pin: string): boolean {
+export async function pinMatches(member: Member, tripId: string, name: string, pin: string): Promise<boolean> {
   if (!member.pinHash) return false;
-  const candidate = Buffer.from(hashPin(tripId, name, pin), "hex");
+  const candidate = await hashPin(tripId, name, pin);
   const stored = Buffer.from(member.pinHash, "hex");
   return candidate.length === stored.length && timingSafeEqual(candidate, stored);
+}
+
+/** Validates that a PIN is exactly 4 numeric digits. */
+export function requirePin(value: unknown): string {
+  const pin = String(value ?? "").trim();
+  if (!PIN_RE.test(pin)) throw badRequest("Your PIN has to be 4 digits");
+  return pin;
 }
 
 /** Rejects rejoin attempts while a member's PIN lockout window is active. */
@@ -79,7 +90,7 @@ export function assertNotLocked(member: Member): void {
   }
 }
 
-/** Tracks failed PIN attempts and locks the member after MAX_PIN_FAILS misses. */
+/** A 4-digit PIN is 10,000 guesses; without a counter it is a formality. */
 export async function noteFailedPin(repo: Repo, member: Member): Promise<void> {
   const failed = (member.failedPins ?? 0) + 1;
   if (failed >= MAX_PIN_FAILS) {
@@ -92,7 +103,7 @@ export async function noteFailedPin(repo: Repo, member: Member): Promise<void> {
   await repo.updateMember(member.id, { failedPins: failed });
 }
 
-/** Strips server-only session keys, PIN hashes, sealed PINs, and lockout counters. */
+/** Public member fields exclude every credential and PIN limiter field. */
 export function publicMember<T extends Member>(member: T): T {
   const {
     pinHash: _pinHash,
@@ -110,4 +121,3 @@ export function publicMember<T extends Member>(member: T): T {
 export function publicMembers<T extends Member>(members: T[]): T[] {
   return members.map((member) => publicMember(member));
 }
-

@@ -1,8 +1,10 @@
+import type { PhotoKind } from "../photo-url";
 import postgres from "postgres";
 import { randomUUID } from "node:crypto";
 import { databaseTls } from "../database-tls";
+import { ApiError } from "../errors";
 import type { Activity, Expense, ExpenseParticipant, ExpenseWithLinks, Member, Stop, Trip } from "../types";
-import type { Patch, Repo } from "./repo";
+import type { Patch, PhotoWrite, Repo } from "./repo";
 
 /**
  * Supabase is used here as nothing more than hosted Postgres. Every query runs
@@ -74,7 +76,28 @@ export function db(): postgres.Sql {
 }
 
 export class PgRepo implements Repo {
-  constructor(private sql: postgres.Sql = db(), private inTransaction = false) {}
+  constructor(
+    private sql: postgres.Sql = db(),
+    private inTransaction = false,
+    private photoColumns = new Map<PhotoKind, { exists: boolean; checkedAt: number }>(),
+  ) {}
+
+  private async hasPhotoColumn(kind: PhotoKind, recheckMissing = false): Promise<boolean> {
+    const cached = this.photoColumns.get(kind);
+    if (cached && (cached.exists || (!recheckMissing && Date.now() - cached.checkedAt < 30_000))) return cached.exists;
+    const [row] = await this.sql<{ exists: boolean }[]>`select exists (
+      select 1 from pg_catalog.pg_attribute
+      where attrelid = to_regclass(${kind}) and attname = 'photo' and attnum > 0 and not attisdropped
+    ) as exists`;
+    this.photoColumns.set(kind, { exists: row.exists, checkedAt: Date.now() });
+    return row.exists;
+  }
+
+  private async requirePhotoColumn(kind: PhotoKind, photo: Buffer | null | undefined) {
+    if (photo !== undefined && !(await this.hasPhotoColumn(kind, true))) {
+      throw new ApiError(503, "Photo uploads need a database update by the app administrator.");
+    }
+  }
 
   private async transact<T>(work: (sql: postgres.Sql) => Promise<T>): Promise<T> {
     if (this.inTransaction) return work(this.sql);
@@ -86,7 +109,7 @@ export class PgRepo implements Repo {
     if (this.inTransaction) return work(this);
     return this.transact(async (sql) => {
       await sql`select id from trips where code = ${code.toUpperCase()} for update`;
-      return work(new PgRepo(sql, true));
+      return work(new PgRepo(sql, true, this.photoColumns));
     });
   }
 
@@ -179,16 +202,26 @@ export class PgRepo implements Repo {
     return rows.length > 0;
   }
 
+  async photo(kind: PhotoKind, tripId: string, id: string) {
+    if (!(await this.hasPhotoColumn(kind, true))) return null;
+    const table = kind === "stops" ? "stops" : "expenses";
+    const [row] = await this.sql<{ photo: Buffer | null }[]>`select photo from ${this.sql(table)} where trip_id = ${tripId} and id = ${id}`;
+    return row?.photo ?? null;
+  }
+
   async stops(tripId: string) {
-    const rows = await this.sql`select * from stops where trip_id = ${tripId} order by position asc`;
+    const hasPhoto = await this.hasPhotoColumn("stops") ? this.sql`photo is not null` : this.sql`false`;
+    const rows = await this.sql`select id, trip_id, name, position, mode_to_next, arrive_on, depart_on, note, version, ${hasPhoto} as has_photo from stops where trip_id = ${tripId} order by position asc`;
     return rows.map((row) => camelRow<Stop>(row));
   }
 
-  async insertStop(stop: Stop) {
+  async insertStop(stop: Stop & PhotoWrite) {
+    await this.requirePhotoColumn("stops", stop.photo);
     await this.sql`insert into stops ${this.sql(snakeRow(stop as unknown as Row))}`;
   }
 
-  async updateStop(id: string, patch: Patch<Stop>, expectVersion?: number) {
+  async updateStop(id: string, patch: Patch<Stop> & PhotoWrite, expectVersion?: number) {
+    await this.requirePhotoColumn("stops", patch.photo);
     const row = snakeRow(patch as unknown as Row);
     if (!Object.keys(row).length) return false;
     const rows = expectVersion === undefined
@@ -210,7 +243,8 @@ export class PgRepo implements Repo {
   }
 
   async expenses(tripId: string) {
-    const rows = await this.sql`select * from expenses where trip_id = ${tripId} order by occurred_on asc, created_at asc`;
+    const hasPhoto = await this.hasPhotoColumn("expenses") ? this.sql`photo is not null` : this.sql`false`;
+    const rows = await this.sql`select id, trip_id, title, category, total_paise, occurred_on, occurred_at, paid_by_member_id, split_mode, audience, is_fixed, note, version, created_at, ${hasPhoto} as has_photo from expenses where trip_id = ${tripId} order by occurred_on asc, created_at asc`;
     const ids = rows.map((row) => row.id as string);
     const links = ids.length
       ? await this.sql`select * from expense_participants where expense_id in ${this.sql(ids)}`
@@ -228,7 +262,8 @@ export class PgRepo implements Repo {
     });
   }
 
-  async insertExpense(expense: Expense, participants: ExpenseParticipant[]) {
+  async insertExpense(expense: Expense & PhotoWrite, participants: ExpenseParticipant[]) {
+    await this.requirePhotoColumn("expenses", expense.photo);
     await this.transact(async (tx) => {
       await tx`insert into expenses ${tx(snakeRow(expense as unknown as Row))}`;
       if (participants.length) {
@@ -239,10 +274,11 @@ export class PgRepo implements Repo {
 
   async updateExpense(
     id: string,
-    patch: Patch<Expense>,
+    patch: Patch<Expense> & PhotoWrite,
     participants: ExpenseParticipant[] | null,
     expectVersion?: number,
   ) {
+    await this.requirePhotoColumn("expenses", patch.photo);
     const row = snakeRow(patch as unknown as Row);
     return this.transact(async (tx) => {
       const rows = expectVersion === undefined

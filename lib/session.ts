@@ -10,7 +10,7 @@ export const SESSION_COOKIE = "ts_session";
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
 /** Returns the HMAC/PIN secret, requiring a strong server secret in production. */
-export function sessionSecret(): string {
+export function signingSecret(): string {
   const value = process.env.SESSION_SECRET;
   if (process.env.NODE_ENV === "production" && (!value || value.length < 32)) {
     throw new Error("SESSION_SECRET must contain at least 32 characters in production");
@@ -19,7 +19,7 @@ export function sessionSecret(): string {
 }
 
 function sign(value: string): string {
-  return createHmac("sha256", sessionSecret()).update(value).digest("base64url");
+  return createHmac("sha256", signingSecret()).update(value).digest("base64url");
 }
 
 export function encodeSession(key: string): string {
@@ -40,9 +40,17 @@ export function decodeSession(token: string | undefined | null): { key: string }
   try {
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { key?: unknown; at?: unknown };
     const now = Date.now();
-    if (typeof parsed.key !== "string" || !parsed.key || typeof parsed.at !== "number" ||
-        !Number.isSafeInteger(parsed.at) || parsed.at < 0 || parsed.at > now + 30_000 ||
-        now - parsed.at >= SESSION_MAX_AGE_SECONDS * 1000) return null;
+    if (
+      typeof parsed.key !== "string" ||
+      !parsed.key ||
+      typeof parsed.at !== "number" ||
+      !Number.isSafeInteger(parsed.at) ||
+      parsed.at < 0 ||
+      parsed.at > now + 30_000 ||
+      now - parsed.at >= SESSION_MAX_AGE_SECONDS * 1000
+    ) {
+      return null;
+    }
     return { key: parsed.key };
   } catch {
     return null;

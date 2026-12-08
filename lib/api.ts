@@ -35,7 +35,7 @@ export function jsonResponse(data: unknown, status = 200, sessionKey?: string): 
 export async function route<T>(fn: () => Promise<T>, sessionKey?: string): Promise<NextResponse> {
   try {
     const data = await fn();
-    return jsonResponse(data, 200, sessionKey);
+    return data instanceof NextResponse ? data : jsonResponse(data, 200, sessionKey);
   } catch (error) {
     if (error instanceof MoneyError) return jsonResponse({ error: error.message }, 400);
     if (error instanceof ApiError) {
@@ -49,35 +49,41 @@ export async function route<T>(fn: () => Promise<T>, sessionKey?: string): Promi
   }
 }
 
-const MAX_JSON_BYTES = 256 * 1024;
+// Leaves room for the largest supported base64 photo plus the expense fields.
+const MAX_JSON_BYTES = 2 * 1024 * 1024;
 
 export async function readJson<T>(req: NextRequest): Promise<T> {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get("content-type")?.trim() ?? "")) {
     throw new ApiError(415, "Send this request as application/json");
   }
-  const declaredLength = Number(req.headers.get("content-length"));
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_JSON_BYTES) {
-    throw new ApiError(413, "Request body is too large");
-  }
-  let raw: string;
+  const tooLarge = () => new ApiError(413, "This request is too large");
+  if (Number(req.headers.get("content-length")) > MAX_JSON_BYTES) throw tooLarge();
+  const reader = req.body?.getReader();
+  if (!reader) throw new ApiError(400, "Invalid request body");
   try {
-    raw = await req.text();
-  } catch {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_JSON_BYTES) {
+        void reader.cancel().catch(() => {});
+        throw tooLarge();
+      }
+      chunks.push(value);
+    }
+    const value: unknown = JSON.parse(new TextDecoder().decode(Buffer.concat(chunks, size)));
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new ApiError(400, "Invalid request body");
+    }
+    return value as T;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
     throw new ApiError(400, "Invalid request body");
+  } finally {
+    reader.releaseLock();
   }
-  if (Buffer.byteLength(raw, "utf8") > MAX_JSON_BYTES) {
-    throw new ApiError(413, "Request body is too large");
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    throw new ApiError(400, "Invalid request body");
-  }
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new ApiError(400, "Invalid request body");
-  }
-  return value as T;
 }
 
 /** A client must edit the version it actually read, not silently overwrite it. */

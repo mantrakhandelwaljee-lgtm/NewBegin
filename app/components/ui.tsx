@@ -77,21 +77,33 @@ export function Field({
   group?: boolean;
 }) {
   const labelId = useId();
+  const hintId = `${htmlFor ?? labelId}-hint`;
+  const isGroup = group || !htmlFor;
   return (
-    <div className="col" style={{ gap: 5 }}>
-      <div className="field" role={group ? "group" : undefined} aria-labelledby={group ? labelId : undefined}>
+    <div
+      className="col"
+      style={{ gap: 5 }}
+      role={isGroup ? "group" : undefined}
+      aria-labelledby={isGroup ? labelId : undefined}
+      aria-describedby={!htmlFor && hint ? hintId : undefined}
+    >
+      <div className="field">
         {htmlFor ? (
           <label className="label" htmlFor={htmlFor}>
             {label}
           </label>
         ) : (
-          <span className="label" id={group ? labelId : undefined}>
+          <span id={labelId} className="label">
             {label}
           </span>
         )}
         {children}
       </div>
-      {hint ? <p className="tiny muted">{hint}</p> : null}
+      {hint ? (
+        <p id={hintId} className="tiny muted">
+          {hint}
+        </p>
+      ) : null}
     </div>
   );
 }

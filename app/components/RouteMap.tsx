@@ -6,7 +6,9 @@ import { MODES, type Stop } from "@/lib/types";
 import { directionsUrl, flagGroups, mapSearchUrl, mapSegments, type LocatedStop } from "@/lib/route-map";
 import { locateStop } from "@/lib/map-geocoding";
 import { roadRoute } from "@/lib/map-routing";
+import { stopPlace } from "@/lib/photo-url";
 import Icon from "./icons";
+import { PhotoImage } from "./PhotoField";
 import PlacePreviewCard from "./PlacePreviewCard";
 import { usePlacePreview } from "./usePlacePreview";
 
@@ -22,26 +24,52 @@ function createFlagIcon(L: typeof import("leaflet"), group: LocatedStop[], total
     className: "route-map-marker",
     iconSize: [44, 46],
     iconAnchor: [3, 45],
+    popupAnchor: [14, -32],
   });
 }
 
-function createMarkerPopup(group: LocatedStop[]) {
+function createPlacePopup(
+  group: LocatedStop[],
+  currentStops: Stop[],
+  code: string,
+  matched: Record<string, string>,
+  demo?: boolean,
+) {
   const popup = document.createElement("div");
+  popup.className = "map-place-popup";
   for (const row of group) {
+    const stop = currentStops.find((item) => item.id === row.stop.id) ?? row.stop;
+    const place = stopPlace(code, stop, demo);
+    const card = document.createElement("div");
+    const heading = document.createElement("strong");
+    heading.textContent = `${row.number}. ${stop.name}`;
+    card.append(heading);
+    if (place.src) {
+      const image = document.createElement("img");
+      image.src = place.src;
+      image.alt = place.alt;
+      image.decoding = "async";
+      image.addEventListener("error", () => image.remove(), { once: true });
+      card.append(image);
+    }
     const text = document.createElement("p");
-    text.textContent = `${row.number}. ${row.stop.name}`;
-    popup.append(text);
+    text.textContent = place.description || matched[stop.id] || "No notes for this stop yet.";
+    card.append(text);
+    popup.append(card);
   }
   return popup;
 }
 
-export default function RouteMap({ stops }: { stops: Stop[] }) {
+export default function RouteMap({ stops, code, demo }: { stops: Stop[]; code: string; demo?: boolean }) {
+  const currentStops = useRef(stops);
+  useEffect(() => {
+    currentStops.current = stops;
+  }, [stops]);
+
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<Leaflet.Map | null>(null);
   const bounds = useRef<Leaflet.LatLngBounds | null>(null);
   const markers = useRef(new Map<string, Leaflet.Marker>());
-  const stopsRef = useRef(stops);
-  stopsRef.current = stops;
 
   const [located, setLocated] = useState<LocatedStop[]>([]);
   const [matches, setMatches] = useState<Record<string, string>>({});
@@ -78,8 +106,12 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
     let current: Leaflet.Map | null = null;
     let observer: ResizeObserver | null = null;
     const controller = new AbortController();
-    const ordered = JSON.parse(signature) as Stop[];
+    const dismissPopup = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) current?.closePopup();
+    };
+    document.addEventListener("keydown", dismissPopup);
 
+    const ordered = JSON.parse(signature) as Stop[];
     setError(null);
     setTilesFailed(false);
     setMatches({});
@@ -165,25 +197,43 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
         fitted.extend([position.lat, position.lng]);
         const title = group.map((row) => `${row.number}. ${row.stop.name}`).join("; ");
         const marker = L.marker([position.lat, position.lng], {
-          title,
-          alt: title,
           keyboard: true,
           icon: createFlagIcon(L, group, ordered.length),
         });
 
         marker
-          .bindPopup(createMarkerPopup(group))
+          .bindPopup(
+            () => createPlacePopup(group, currentStops.current, code, matched, demo),
+            { maxWidth: 240, minWidth: 170, autoPanPadding: [8, 8] },
+          )
+          .on("mouseover", () => {
+            const first = group[0];
+            const stop = currentStops.current.find((row) => row.id === first.stop.id) ?? first.stop;
+            if (group.length === 1 && !stopPlace(code, stop, demo).src) {
+              showPreview(stop, first.number - 1, ordered.length, marker.getElement(), matched[stop.id]);
+            } else if (!marker.isPopupOpen()) {
+              marker.openPopup();
+            }
+          })
+          .on("mouseout", scheduleClose)
           .on("click", () => {
             hidePreview();
             setSelected(group[0].stop.id);
+            if (!marker.isPopupOpen()) marker.openPopup();
           })
-          .on("mouseover", () => {
-            const first = group[0];
-            const fullStop = stopsRef.current.find((row) => row.id === first.stop.id) ?? first.stop;
-            showPreview(fullStop, first.number - 1, ordered.length, marker.getElement(), matched[first.stop.id]);
-          })
-          .on("mouseout", scheduleClose)
           .addTo(current);
+
+        const pin = marker.getElement();
+        pin?.setAttribute("aria-label", title);
+        pin?.addEventListener("focus", () => {
+          if (!marker.isPopupOpen()) marker.openPopup();
+        });
+        pin?.addEventListener("keydown", (event) => {
+          if (event.key === " ") {
+            event.preventDefault();
+            marker.openPopup();
+          }
+        });
 
         for (const row of group) markers.current.set(row.stop.id, marker);
       }
@@ -246,11 +296,12 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
     return () => {
       cancelled = true;
       controller.abort();
+      document.removeEventListener("keydown", dismissPopup);
       observer?.disconnect();
       current?.remove();
       map.current = null;
     };
-  }, [signature, attempt, hidePreview, scheduleClose, showPreview]);
+  }, [signature, attempt, code, demo, hidePreview, scheduleClose, showPreview]);
 
   return (
     <section className="route-map-panel" aria-label="Route map">
@@ -298,7 +349,7 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
       ) : null}
 
       <p className="tiny muted">
-        City flags follow your saved stop order. Check the matched place names below. Solid lines follow car or walking paths; dashed lines are connections where a path is unavailable or for other transport. Open Maps for directions.
+        Hover, focus or tap a flag to preview a stop. Check the matched place names below. Solid lines follow car or walking paths; dashed lines are connections where a path is unavailable or for other transport. Open Maps for directions.
         {mobile ? " Pinch to zoom; enable Move map to pan." : ""}
       </p>
 
@@ -307,6 +358,7 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
           const position = located.find((row) => row.stop.id === stop.id)?.coordinate;
           const mode = MODES.find((option) => option.id === stop.modeToNext);
           const next = stops[index + 1];
+          const place = stopPlace(code, stop, demo);
 
           return (
             <div
@@ -340,6 +392,7 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
                 }}
               >
                 <span className="map-stop-number">{index + 1}</span>
+                {place.src ? <PhotoImage src={place.src} alt={place.alt} className="map-place-thumbnail" /> : null}
                 <span>
                   <strong>{stop.name}</strong>
                   <small>
@@ -347,6 +400,7 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
                     {!position && located.length ? " · location not found" : ""}
                   </small>
                   {matches[stop.id] ? <small>{matches[stop.id]}</small> : null}
+                  {place.description ? <small>{place.description}</small> : null}
                 </span>
               </button>
               <a
@@ -397,7 +451,12 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
         </a>
       </p>
 
-      <PlacePreviewCard target={previewTarget} onKeepOpen={keepPreviewOpen} onClose={scheduleClose} />
+      <PlacePreviewCard
+        target={previewTarget}
+        place={previewTarget ? stopPlace(code, previewTarget.stop, demo) : undefined}
+        onKeepOpen={keepPreviewOpen}
+        onClose={scheduleClose}
+      />
     </section>
   );
 }

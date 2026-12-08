@@ -1,7 +1,8 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { buildLedger, activeOn, resolveParticipants } from "./ledger";
 import { today } from "./dates";
-import { formatPaise, parsePaise } from "./money";
+import { conflict, badRequest, forbidden, notFound, ApiError } from "./errors";
+import { buildExpensePayload, type ExpenseInput } from "./expense-input";
+import { buildLedger, activeOn, resolveParticipants } from "./ledger";
 import {
   PIN_RE,
   assertNotLocked,
@@ -12,9 +13,13 @@ import {
   publicMember,
   publicMembers,
   requirePin,
-} from "./pin";
+} from "./member-pin";
+import { formatPaise } from "./money";
+import { cleanPhoto } from "./photo";
+import type { PhotoKind } from "./photo-url";
 import { buildDemo } from "./seed";
-import { conflict, badRequest, forbidden, notFound, ApiError } from "./errors";
+import type { Repo } from "./store";
+import type { PhotoWrite } from "./store/repo";
 import {
   cleanCurrency,
   cleanMode,
@@ -26,25 +31,20 @@ import {
   money,
   validateStay,
 } from "./trip-validation";
-import type { Repo } from "./store";
 import type {
-  Audience,
-  Category,
   Day,
-  Expense,
   ExpenseWithLinks,
   Member,
   Mode,
   Snapshot,
-  SplitMode,
   ViewerSnapshot,
   Stop,
   Trip,
 } from "./types";
-import { CATEGORIES } from "./types";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+export type { ExpenseInput };
 export { PIN_RE, cleanUpi, isDay, money, openPin, publicMember, publicMembers, today };
 
 function newCode(): string {
@@ -137,6 +137,7 @@ export async function createTrip(repo: Repo, input: CreateTripInput, sessionKey:
     version: 1,
     createdAt: new Date().toISOString(),
   };
+
   const adminName = cleanName(input.adminName, "name");
   const admin: Member = {
     id: adminId,
@@ -147,13 +148,12 @@ export async function createTrip(repo: Repo, input: CreateTripInput, sessionKey:
     joinedAt: new Date().toISOString(),
     leftDay: null,
     upiId: null,
-    ...pinFields(trip.id, adminName, input.adminPin ?? String(randomInt(1000, 10000))),
+    ...(await pinFields(trip.id, adminName, input.adminPin ?? String(randomInt(1000, 10000)))),
     failedPins: 0,
     lockedUntil: null,
     role: "admin",
     version: 1,
   };
-
 
   const stops: Stop[] = [origin, destination].map((stopName, index) => ({
     id: randomUUID(),
@@ -196,17 +196,16 @@ async function joinTripUnlocked(
   );
 
   // Signed in, and the credentials name the same person: nothing to do.
-  if (existing && existing.id === sameName?.id && pinMatches(existing, trip.id, name, pin)) {
+  if (existing && existing.id === sameName?.id && (await pinMatches(existing, trip.id, name, pin))) {
     return { trip, member: publicMember(existing), rejoined: false, switched: false };
   }
 
   // Signed in as someone else: these credentials mean "switch user", so let go of the old row.
   const previous = existing && existing.id !== sameName?.id ? existing : null;
 
-
   if (sameName) {
     assertNotLocked(sameName);
-    if (sameName.pinHash && !pinMatches(sameName, trip.id, name, pin)) {
+    if (sameName.pinHash && !(await pinMatches(sameName, trip.id, name, pin))) {
       await noteFailedPin(repo, sameName);
       throw new ApiError(409, "That name is already on this trip and the PIN does not match", { persistAttempt: true });
     }
@@ -218,7 +217,7 @@ async function joinTripUnlocked(
     const linked = await repo.updateMember(sameName.id, {
       altKeys: [...(sameName.altKeys ?? []), sessionKey].slice(-8),
       // a member with no PIN (demo data, pre-PIN trips) claims it now
-      ...(sameName.pinHash ? {} : pinFields(trip.id, name, pin)),
+      ...(sameName.pinHash ? {} : await pinFields(trip.id, name, pin)),
     });
     if (!linked) throw new ApiError(409, "Could not rejoin — try again");
     const member = (await repo.memberById(sameName.id))!;
@@ -243,7 +242,7 @@ async function joinTripUnlocked(
     joinedAt: new Date().toISOString(),
     leftDay: null,
     upiId: null,
-    ...pinFields(trip.id, name, pin),
+    ...(await pinFields(trip.id, name, pin)),
     failedPins: 0,
     lockedUntil: null,
     role: "member",
@@ -307,7 +306,9 @@ async function patchTripUnlocked(repo: Repo, code: string, sessionKey: string, p
   }
   if (patch.currency !== undefined) {
     const currency = cleanCurrency(patch.currency);
-    if (currency !== trip.currency && (await repo.expenses(trip.id)).length) throw badRequest("Currency cannot change after an expense is recorded");
+    if (currency !== trip.currency && (await repo.expenses(trip.id)).length) {
+      throw badRequest("Currency cannot change after an expense is recorded");
+    }
     next.currency = currency;
   }
   if (patch.status !== undefined) {
@@ -324,7 +325,9 @@ async function patchTripUnlocked(repo: Repo, code: string, sessionKey: string, p
   if (next.origin !== undefined || next.destination !== undefined) {
     const stops = await repo.stops(trip.id);
     if (next.origin !== undefined && stops[0]) await repo.updateStop(stops[0].id, { name: next.origin }, stops[0].version);
-    if (next.destination !== undefined && stops.at(-1)) await repo.updateStop(stops.at(-1)!.id, { name: next.destination }, stops.at(-1)!.version);
+    if (next.destination !== undefined && stops.at(-1)) {
+      await repo.updateStop(stops.at(-1)!.id, { name: next.destination }, stops.at(-1)!.version);
+    }
   }
   const fresh = (await repo.tripById(trip.id))!;
   if (patch.status && patch.status !== trip.status) {
@@ -350,13 +353,13 @@ async function logActivity(
   summary: string,
 ) {
   await repo.insertActivity({
-      id: randomUUID(),
-      tripId: trip.id,
-      memberId: actor?.id ?? null,
-      actorName: actor?.name ?? "TripSplit",
-      kind,
-      summary,
-      createdAt: new Date().toISOString(),
+    id: randomUUID(),
+    tripId: trip.id,
+    memberId: actor?.id ?? null,
+    actorName: actor?.name ?? "TripSplit",
+    kind,
+    summary,
+    createdAt: new Date().toISOString(),
   });
 }
 
@@ -384,11 +387,13 @@ async function patchMemberUnlocked(repo: Repo, code: string, sessionKey: string,
       throw badRequest("That name is already on this trip");
     }
     const pin = openPin(target.pinSealed);
-    if (pin) Object.assign(next, pinFields(trip.id, next.name, pin));
+    if (pin) Object.assign(next, await pinFields(trip.id, next.name, pin));
   }
   if (patch.leftDay !== undefined) {
     if (patch.leftDay !== null && !isDay(patch.leftDay)) throw badRequest("Invalid leave date");
-    if (patch.leftDay !== null && patch.leftDay < target.joinedDay) throw badRequest("Last day cannot be before the join day");
+    if (patch.leftDay !== null && patch.leftDay < target.joinedDay) {
+      throw badRequest("Last day cannot be before the join day");
+    }
     next.leftDay = patch.leftDay;
   }
   if (patch.upiId !== undefined) {
@@ -397,11 +402,16 @@ async function patchMemberUnlocked(repo: Repo, code: string, sessionKey: string,
   if (patch.version !== undefined && patch.version !== target.version) throw conflict(target.version);
   if (!Object.keys(next).length) return target;
   if (patch.leftDay !== undefined) {
-    const members = (await repo.members(trip.id)).map((person) => person.id === target.id ? { ...person, ...next } : person);
+    const members = (await repo.members(trip.id)).map((person) =>
+      person.id === target.id ? { ...person, ...next } : person,
+    );
     const orphan = (await repo.expenses(trip.id)).find((expense) => !resolveParticipants(expense, members).length);
-    if (orphan) throw badRequest(`This would leave “${orphan.title}” with nobody to split it. Choose its participants before changing the last day.`);
+    if (orphan) {
+      throw badRequest(
+        `This would leave “${orphan.title}” with nobody to split it. Choose its participants before changing the last day.`,
+      );
+    }
   }
-
 
   const updated = await repo.updateMember(target.id, next, patch.version ?? target.version);
   if (!updated) {
@@ -459,6 +469,7 @@ async function removeMemberUnlocked(repo: Repo, code: string, sessionKey: string
 }
 
 export interface StopInput {
+  photo?: string | null;
   name: string;
   modeToNext?: Mode | null;
   arriveOn?: string | null;
@@ -475,8 +486,11 @@ async function syncRoute(repo: Repo, tripId: string) {
     if (mode !== stop.modeToNext) await repo.updateStop(stop.id, { modeToNext: mode }, stop.version);
   }
   const trip = (await repo.tripById(tripId))!;
-  const origin = stops[0]?.name ?? trip.origin, destination = stops.at(-1)?.name ?? trip.destination;
-  if (origin !== trip.origin || destination !== trip.destination) await repo.updateTrip(trip.id, { origin, destination }, trip.version);
+  const origin = stops[0]?.name ?? trip.origin;
+  const destination = stops.at(-1)?.name ?? trip.destination;
+  if (origin !== trip.origin || destination !== trip.destination) {
+    await repo.updateTrip(trip.id, { origin, destination }, trip.version);
+  }
   return repo.stops(tripId);
 }
 
@@ -498,11 +512,13 @@ async function addStopUnlocked(repo: Repo, code: string, sessionKey: string, inp
     version: 1,
   };
   validateStay(stop.arriveOn, stop.departOn);
-  await repo.insertStop(stop);
+  await repo.insertStop({ ...stop, photo: await cleanPhoto(input.photo) });
 
   // Adding "at the end" means before the destination: the route still has to finish somewhere.
   const fallback = Math.max(stops.length - 2, 0);
-  if (input.afterStopId && !stops.some((row) => row.id === input.afterStopId)) throw new ApiError(409, "That stop was removed. Refresh the route.");
+  if (input.afterStopId && !stops.some((row) => row.id === input.afterStopId)) {
+    throw new ApiError(409, "That stop was removed. Refresh the route.");
+  }
   const found = input.afterStopId ? stops.findIndex((row) => row.id === input.afterStopId) : -1;
   const afterIndex = found >= 0 ? found : fallback;
   const ordered = [...stops];
@@ -514,6 +530,7 @@ async function addStopUnlocked(repo: Repo, code: string, sessionKey: string, inp
 }
 
 export interface StopPatch {
+  photo?: string | null;
   version?: number;
   name?: string;
   modeToNext?: Mode | null;
@@ -529,7 +546,8 @@ async function patchStopUnlocked(repo: Repo, code: string, sessionKey: string, s
   if (!stop) throw notFound("No such stop");
   if (patch.version !== undefined && patch.version !== stop.version) throw conflict(stop.version);
 
-  const next: Partial<Stop> = {};
+  const next: Partial<Stop> & PhotoWrite = {};
+  if (patch.photo !== undefined) next.photo = await cleanPhoto(patch.photo);
   if (patch.name !== undefined) next.name = cleanName(patch.name, "stop name");
   if (patch.modeToNext !== undefined) {
     const stops = await repo.stops(trip.id);
@@ -541,7 +559,10 @@ async function patchStopUnlocked(repo: Repo, code: string, sessionKey: string, s
   if (patch.note !== undefined) next.note = cleanText(patch.note);
   if (!Object.keys(next).length) return stop;
 
-  validateStay(next.arriveOn !== undefined ? next.arriveOn : stop.arriveOn, next.departOn !== undefined ? next.departOn : stop.departOn);
+  validateStay(
+    next.arriveOn !== undefined ? next.arriveOn : stop.arriveOn,
+    next.departOn !== undefined ? next.departOn : stop.departOn,
+  );
   const updated = await repo.updateStop(stop.id, next, patch.version ?? stop.version);
   if (!updated) {
     const fresh = (await repo.stops(trip.id)).find((row) => row.id === stopId);
@@ -564,180 +585,32 @@ async function deleteStopUnlocked(repo: Repo, code: string, sessionKey: string, 
   await repo.deleteStop(stopId);
   await repo.reorderStops(trip.id, remaining.map((row) => row.id));
   const route = await syncRoute(repo, trip.id);
-  await logActivity(repo, trip, member, "stop", `removed a stop`);
+  await logActivity(repo, trip, member, "stop", "removed a stop");
   return route;
 }
 
-async function reorderStopsUnlocked(repo: Repo, code: string, sessionKey: string, orderedIds: string[], versions?: Record<string, number>) {
+async function reorderStopsUnlocked(
+  repo: Repo,
+  code: string,
+  sessionKey: string,
+  orderedIds: string[],
+  versions?: Record<string, number>,
+) {
   const { trip, member } = await requireMember(repo, code, sessionKey);
   requireOpen(trip);
   const stops = await repo.stops(trip.id);
   const current = stops.map((row) => row.id).sort().join(",");
-  if (!Array.isArray(orderedIds) || orderedIds.some((id) => typeof id !== "string")) throw badRequest("Choose a valid stop order");
-  if (versions && stops.some((stop) => versions[stop.id] !== stop.version)) throw conflict(Math.max(...stops.map((stop) => stop.version)));
+  if (!Array.isArray(orderedIds) || orderedIds.some((id) => typeof id !== "string")) {
+    throw badRequest("Choose a valid stop order");
+  }
+  if (versions && stops.some((stop) => versions[stop.id] !== stop.version)) {
+    throw conflict(Math.max(...stops.map((stop) => stop.version)));
+  }
   const asked = [...orderedIds].sort().join(",");
   if (current !== asked) throw badRequest("That route is out of date. Refreshing…");
   await repo.reorderStops(trip.id, orderedIds);
   await logActivity(repo, trip, member, "stop", "reordered the route");
   return syncRoute(repo, trip.id);
-}
-
-export interface ExpenseInput {
-  title: string;
-  category: Category;
-  amount: string | number;
-  occurredOn: Day;
-  occurredAt?: string | null;
-  paidByMemberId: string;
-  splitMode?: SplitMode;
-  audience?: Audience;
-  participantIds?: string[];
-  exactAmounts?: Record<string, string | number>;
-  /** shares-mode weights per member, e.g. { m1: 2, m2: 1 } */
-  shareWeights?: Record<string, string | number>;
-  isFixed?: boolean;
-  note?: string | null;
-}
-
-function buildExpensePayload(
-  members: Member[],
-  input: ExpenseInput,
-): { payload: Omit<Expense, "id" | "tripId" | "version" | "createdAt">; participants: ExpenseWithLinks["participants"] } {
-  const title = cleanName(input.title, "title");
-  if (!CATEGORIES.some((category) => category.id === input.category)) throw badRequest("Pick a category");
-  if (!isDay(input.occurredOn)) throw badRequest("Pick a valid expense date");
-
-  let occurredAt: string | null = null;
-  if (input.occurredAt != null && input.occurredAt !== "") {
-    if (typeof input.occurredAt !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(input.occurredAt) ||
-        !Number.isFinite(Date.parse(input.occurredAt))) throw badRequest("Pick a valid expense time");
-    occurredAt = new Date(input.occurredAt).toISOString();
-    const tripDay = new Intl.DateTimeFormat("en-CA", { timeZone: process.env.APP_TZ || "Asia/Kolkata" }).format(new Date(occurredAt));
-    if (tripDay !== input.occurredOn) throw badRequest("Expense time must fall on its date in the trip timezone");
-  }
-
-  let totalPaise: number;
-  try { totalPaise = parsePaise(input.amount); } catch (error) {
-    throw badRequest(error instanceof Error ? error.message : "Invalid amount");
-  }
-  if (totalPaise > 2_147_483_647) throw badRequest("Amount exceeds the database limit");
-  if (totalPaise <= 0) throw badRequest("An expense has to be more than zero");
-
-  const payer = members.find((member) => member.id === input.paidByMemberId);
-  if (!payer) throw badRequest("Who paid? Pick a member of this trip");
-
-  const splitMode: SplitMode =
-    input.splitMode === "exact" ? "exact" : input.splitMode === "shares" ? "shares" : "equal";
-  const known = new Map(members.map((member) => [member.id, member]));
-
-  if (splitMode === "exact") {
-    const rows = Object.entries(input.exactAmounts ?? {})
-      .filter(([, value]) => value !== "" && value !== null && value !== undefined)
-      .map(([memberId, value]) => {
-        if (!known.has(memberId)) throw badRequest("Exact split includes someone outside the trip");
-        const paise = parsePaise(value as string | number);
-        if (paise < 0) throw badRequest("Shares cannot be negative");
-        return { memberId, paise };
-      })
-      .filter((row) => row.paise > 0);
-    const sum = rows.reduce((total, row) => total + row.paise, 0);
-    if (rows.length < 1) throw badRequest("Exact split needs at least one person");
-    if (sum !== totalPaise) {
-      throw badRequest(`Exact shares add up to ${formatPaise(sum)}, not ${formatPaise(totalPaise)}`);
-    }
-    return {
-      payload: {
-        title,
-        category: input.category,
-        totalPaise,
-        occurredOn: input.occurredOn,
-        occurredAt,
-        paidByMemberId: input.paidByMemberId,
-        splitMode,
-        audience: "explicit",
-        isFixed: Boolean(input.isFixed),
-        note: cleanText(input.note),
-      },
-      participants: rows.map((row) => ({
-        id: randomUUID(),
-        expenseId: "",
-        memberId: row.memberId,
-        paise: row.paise,
-        weight: 1,
-        role: "include" as const,
-      })),
-    };
-  }
-
-  if (splitMode === "shares") {
-    const rows = Object.entries(input.shareWeights ?? {})
-      .map(([memberId, value]) => {
-        if (!known.has(memberId)) throw badRequest("Weighted split includes someone outside the trip");
-        const weight = Number(value);
-        if (!Number.isSafeInteger(weight) || weight < 0 || weight > 1_000_000) throw badRequest("Weights must be whole numbers");
-        return { memberId, weight };
-      })
-      .filter((row) => row.weight > 0);
-    if (rows.length < 1) throw badRequest("Give at least one person a share");
-    return {
-      payload: {
-        title,
-        category: input.category,
-        totalPaise,
-        occurredOn: input.occurredOn,
-        occurredAt,
-        paidByMemberId: input.paidByMemberId,
-        splitMode,
-        audience: "explicit",
-        isFixed: Boolean(input.isFixed),
-        note: cleanText(input.note),
-      },
-      participants: rows.map((row) => ({
-        id: randomUUID(),
-        expenseId: "",
-        memberId: row.memberId,
-        paise: null,
-        weight: row.weight,
-        role: "include" as const,
-      })),
-    };
-  }
-
-  const participants = [...new Set(input.participantIds ?? [])];
-  for (const memberId of participants) {
-    if (!known.has(memberId)) throw badRequest("Split includes someone outside the trip");
-  }
-  const audience: Audience = input.audience === "explicit" || input.isFixed ? "explicit" : "auto";
-  if (input.isFixed && input.audience !== "explicit") {
-    for (const person of members) if (activeOn(person, input.occurredOn, occurredAt) && !participants.includes(person.id)) participants.push(person.id);
-  }
-  if (audience === "explicit" && participants.length < 1) {
-    throw badRequest("Choose at least one person for this split");
-  }
-
-  return {
-    payload: {
-      title,
-      category: input.category,
-      totalPaise,
-      occurredOn: input.occurredOn,
-      occurredAt,
-      paidByMemberId: input.paidByMemberId,
-      splitMode,
-      audience,
-      isFixed: Boolean(input.isFixed),
-      note: cleanText(input.note),
-    },
-    participants: participants.map((memberId) => ({
-      id: randomUUID(),
-      expenseId: "",
-      memberId,
-      paise: null,
-      weight: 1,
-      role: "include" as "include" | "exclude",
-    })),
-  };
 }
 
 function validateAudience(trip: Trip, actor: Member, members: Member[], expense: ExpenseWithLinks) {
@@ -750,7 +623,7 @@ async function addExpenseUnlocked(repo: Repo, code: string, sessionKey: string, 
   const { trip, member } = await requireMember(repo, code, sessionKey);
   requireOpen(trip);
   const members = await repo.members(trip.id);
-  const { payload, participants } = buildExpensePayload(members, input);
+  const { payload, participants } = buildExpensePayload(trip.currency, members, input);
   const expenseId = randomUUID();
   const expense = {
     ...payload,
@@ -760,8 +633,17 @@ async function addExpenseUnlocked(repo: Repo, code: string, sessionKey: string, 
     createdAt: new Date().toISOString(),
   };
   validateAudience(trip, member, members, { ...expense, participants });
-  await repo.insertExpense(expense, participants.map((row) => ({ ...row, expenseId })));
-  await logActivity(repo, trip, member, "expense", `added ${expense.title} · ${money(expense.totalPaise)}`);
+  await repo.insertExpense(
+    { ...expense, photo: await cleanPhoto(input.photo) },
+    participants.map((row) => ({ ...row, expenseId })),
+  );
+  await logActivity(
+    repo,
+    trip,
+    member,
+    "expense",
+    `added ${expense.title} · ${formatPaise(expense.totalPaise, trip.currency)}`,
+  );
   return (await repo.expenses(trip.id)).find((row) => row.id === expenseId)!;
 }
 
@@ -780,14 +662,15 @@ async function patchExpenseUnlocked(
 
   const members = await repo.members(trip.id);
   // Older clients omit this field. Preserve a stored instant when editing.
-  const { payload, participants } = buildExpensePayload(members, {
-    ...input, occurredAt: input.occurredAt === undefined ? existing.occurredAt : input.occurredAt,
+  const { payload, participants } = buildExpensePayload(trip.currency, members, {
+    ...input,
+    occurredAt: input.occurredAt === undefined ? existing.occurredAt : input.occurredAt,
   });
 
   validateAudience(trip, member, members, { ...existing, ...payload, participants });
   const updated = await repo.updateExpense(
     expenseId,
-    { ...payload, splitMode: payload.splitMode },
+    { ...payload, ...(input.photo !== undefined ? { photo: await cleanPhoto(input.photo) } : {}) },
     participants.map((row) => ({ ...row, expenseId })),
     input.version ?? existing.version,
   );
@@ -795,11 +678,23 @@ async function patchExpenseUnlocked(
     const fresh = (await repo.expenses(trip.id)).find((row) => row.id === expenseId);
     throw conflict(fresh?.version ?? existing.version);
   }
-  await logActivity(repo, trip, member, "expense", `edited ${payload.title} · ${money(payload.totalPaise)}`);
+  await logActivity(
+    repo,
+    trip,
+    member,
+    "expense",
+    `edited ${payload.title} · ${formatPaise(payload.totalPaise, trip.currency)}`,
+  );
   return (await repo.expenses(trip.id)).find((row) => row.id === expenseId)!;
 }
 
-async function deleteExpenseUnlocked(repo: Repo, code: string, sessionKey: string, expenseId: string, version?: number) {
+async function deleteExpenseUnlocked(
+  repo: Repo,
+  code: string,
+  sessionKey: string,
+  expenseId: string,
+  version?: number,
+) {
   const { trip, member } = await requireMember(repo, code, sessionKey);
   requireOpen(trip);
   const existing = (await repo.expenses(trip.id)).find((row) => row.id === expenseId);
@@ -822,20 +717,22 @@ export async function cloneDemo(repo: Repo, sessionKey: string, rawName?: string
 
   // every demo trip uses the same PIN, so "log out and come back" is a known secret
   const demoPin = "1234";
-  const members: Member[] = demo.members.map((member) => {
-    const isAdmin = member.id === "m_aman";
-    const name = isAdmin && rawName ? cleanName(rawName, "name") : member.name;
-    return {
-      ...member,
-      id: map.get(member.id)!,
-      tripId,
-      anonKey: isAdmin ? sessionKey : "",
-      name,
-      upiId: "example@upi",
-      ...(isAdmin ? pinFields(tripId, name, demoPin) : {}),
-      version: 1,
-    };
-  });
+  const members: Member[] = await Promise.all(
+    demo.members.map(async (member) => {
+      const isAdmin = member.id === "m_aman";
+      const name = isAdmin && rawName ? cleanName(rawName, "name") : member.name;
+      return {
+        ...member,
+        id: map.get(member.id)!,
+        tripId,
+        anonKey: isAdmin ? sessionKey : "",
+        name,
+        upiId: "example@upi",
+        ...(isAdmin ? await pinFields(tripId, name, demoPin) : {}),
+        version: 1,
+      };
+    }),
+  );
 
   const trip: Trip = {
     ...demo.trip,
@@ -872,7 +769,7 @@ export async function cloneDemo(repo: Repo, sessionKey: string, rawName?: string
  * What a stranger who holds the code may see: who is on the trip, and nothing about money.
  * The join screen needs the names and the count; expenses, balances and UPI ids are private.
  */
-export function outsiderView(snapshot: Snapshot): ViewerSnapshot {
+export function outsiderView(snapshot: Pick<Snapshot, "members" | "trip">): ViewerSnapshot {
   const members = snapshot.members.map((member) => ({
     id: member.id,
     tripId: member.tripId,
@@ -920,8 +817,9 @@ function tripWork<Args extends unknown[], Result>(
 ) {
   return async (repo: Repo, code: string, ...args: Args): Promise<Result> => {
     const outcome = await repo.withTrip(code, async (tx) => {
-      try { return { value: await work(tx, code, ...args) }; }
-      catch (error) {
+      try {
+        return { value: await work(tx, code, ...args) };
+      } catch (error) {
         if (error instanceof ApiError && error.extra.persistAttempt) return { error };
         throw error;
       }
@@ -930,6 +828,22 @@ function tripWork<Args extends unknown[], Result>(
     return outcome.value as Result;
   };
 }
+
+/** Authorize from the same locked roster used to build the response. */
+export const readTripView = tripWork(async (repo: Repo, code: string, key: string | null) => {
+  const trip = await repo.tripByCode(code);
+  if (!trip) throw notFound("That trip link does not exist");
+  const members = await repo.members(trip.id);
+  const me = key ? members.find((person) => person.anonKey === key || person.altKeys?.includes(key)) : null;
+  if (!me) return outsiderView({ trip, members });
+  const [stops, expenses, activity] = await Promise.all([
+    repo.stops(trip.id),
+    repo.expenses(trip.id),
+    repo.activity(trip.id, 60),
+  ]);
+  return { ...withLedger({ trip, members, stops, expenses }, me), activity };
+});
+
 export const getSnapshot = tripWork(getSnapshotUnlocked);
 export const joinTrip = tripWork(joinTripUnlocked);
 export const patchTrip = tripWork(patchTripUnlocked);
@@ -942,3 +856,13 @@ export const reorderStops = tripWork(reorderStopsUnlocked);
 export const addExpense = tripWork(addExpenseUnlocked);
 export const patchExpense = tripWork(patchExpenseUnlocked);
 export const deleteExpense = tripWork(deleteExpenseUnlocked);
+
+export const tripPhoto = tripWork(
+  async (repo: Repo, code: string, key: string | null, kind: PhotoKind, id: string) => {
+    if (!key) throw new ApiError(401, "Join this trip first");
+    const { trip } = await requireMember(repo, code, key);
+    const photo = await repo.photo(kind, trip.id, id);
+    if (!photo) throw notFound("No photo on this item");
+    return photo;
+  },
+);
