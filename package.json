@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "db:push": "node --env-file-if-exists=.env.local --import tsx scripts/db-push.ts",
     "verify:live": "node --import tsx scripts/verify-live.ts",
-    "verify:browser": "node --import tsx scripts/verify-browser.ts",
+    "verify:browser": "node scripts/verify-browser.mjs",
     "check": "npm test && npm run typecheck && npm run build",
     "verify:database": "node --env-file-if-exists=.env.local --import tsx scripts/verify-database.ts"
   },
