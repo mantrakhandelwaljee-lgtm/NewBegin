@@ -99,7 +99,7 @@ Legend: `test:` a unit/service test, `live:` an HTTP check in `npm run verify:li
 | GitHub repo with source + README | https://github.com/mantrakhandelwaljee-lgtm/TripSplit |
 | README covers overview, features, stack, setup, env, late-joiner + settlement logic, extras | done |
 | `.env.example` | done |
-| 2-minute demo video | optional, **you** |
+| Narrated demo video | [1:54 product walkthrough](demo/README.md), English voiceover + captions |
 
 ## 10 Rules and provenance
 
@@ -123,7 +123,7 @@ This adaptation uses a substantial third-party codebase. It is **not** represent
 
 - Fresh Supabase provisioning, runtime role grants and hosted postgres.js concurrency/persistence checks: complete.
 - Public Vercel deployment and 33/33 `verify:live` checks against that URL: complete.
-- Real-phone UPI handoff; a new optional demo video for this adaptation.
+- Real-phone UPI handoff remains manual; a narrated demo with transcript and captions is included.
 - Realtime remains polling; reordering uses buttons; FX and recorded payment confirmation are not implemented.
 
 ## Additional audit and map coverage

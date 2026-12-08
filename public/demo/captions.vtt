@@ -1,0 +1,97 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.986
+Meet TripSplit: a shared trip planner and expense ledger.
+
+2
+00:00:03.986 --> 00:00:10.280
+Start a trip with your route, dates and currency, then invite friends by code, link or QR.
+
+3
+00:00:10.780 --> 00:00:15.816
+The Rajasthan example follows Delhi, Jaipur, Ajmer, Pushkar and Udaipur.
+
+4
+00:00:15.816 --> 00:00:23.230
+Edit stays and notes, insert a middle stop, or reorder the route while keeping each journey's travel mode.
+
+5
+00:00:23.730 --> 00:00:27.495
+Open Map view for numbered flags and a finish marker.
+
+6
+00:00:27.495 --> 00:00:30.692
+Car and walking paths follow available roads.
+
+7
+00:00:30.692 --> 00:00:34.102
+Dashed lines clearly identify other connections.
+
+8
+00:00:34.102 --> 00:00:36.020
+No map API key is required.
+
+9
+00:00:36.520 --> 00:00:42.101
+Track the hotel, dinner and scooter rental with one payer and the right participants.
+
+10
+00:00:42.101 --> 00:00:45.450
+Use equal splits, exact amounts or weighted shares.
+
+11
+00:00:45.450 --> 00:00:48.930
+Fixed bookings preserve the named people responsible.
+
+12
+00:00:49.430 --> 00:00:53.729
+Neha joins on day four, so earlier bills exclude her by default.
+
+13
+00:00:53.729 --> 00:01:01.385
+One hundred rupees splits into thirty-three thirty-four, thirty-three thirty-three, and thirty-three thirty-three.
+
+14
+00:01:01.385 --> 00:01:02.930
+Every paisa reconciles.
+
+15
+00:01:03.430 --> 00:01:07.972
+Balances show what each traveller paid, consumed, owes or gets back.
+
+16
+00:01:07.972 --> 00:01:11.112
+Aman is owed four thousand nine hundred rupees.
+
+17
+00:01:11.112 --> 00:01:15.120
+Neha owes only her three hundred rupee share of the scooter.
+
+18
+00:01:15.620 --> 00:01:19.244
+The example totals twelve thousand six hundred rupees.
+
+19
+00:01:19.244 --> 00:01:27.700
+The proven minimum is three transfers to Aman: Karan pays twenty-nine hundred, Riya seventeen hundred, and Neha three hundred.
+
+20
+00:01:28.200 --> 00:01:34.005
+The summary explains spending by category and day, including days with no spending.
+
+21
+00:01:34.005 --> 00:01:39.880
+Compare paid versus consumed and export the ledger as CSV for an independent review.
+
+22
+00:01:40.380 --> 00:01:44.230
+Close the trip to lock edits, with admin reopening when needed.
+
+23
+00:01:44.230 --> 00:01:48.874
+The release passed ninety-one tests and thirty-three live acceptance checks.
+
+24
+00:01:48.874 --> 00:01:53.090
+Try the deployed demo, and explore the evidence linked in the README.

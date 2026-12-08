@@ -1,106 +1,197 @@
-# TripSplit
+<p align="center"><img src="docs/readme-banner.svg" alt="TripSplit — Plan together. Split fairly. Settle clearly." width="100%"></p>
 
-A multi-stop group trip planner with participation-aware expenses, live balances and a deterministic settlement plan. This version builds on [BanothSidharth/tripsplit-h2s](https://github.com/BanothSidharth/tripsplit-h2s), preserving its look, typography, animations, responsive layouts and existing features. See [source attribution](THIRD_PARTY.md).
+<p align="center">
+  <a href="https://tripsplit-ochre.vercel.app"><strong>Open live app</strong></a> ·
+  <a href="https://tripsplit-ochre.vercel.app/demo/"><strong>Watch narrated demo</strong></a> ·
+  <a href="docs/SPEC-CHECKLIST.md">Requirements evidence</a> ·
+  <a href="docs/EVALUATION.md">Evaluation walkthrough</a>
+</p>
 
-**Live:** https://tripsplit-ochre.vercel.app
+<p align="center">
+  <a href="https://github.com/mantrakhandelwaljee-lgtm/TripSplit/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mantrakhandelwaljee-lgtm/TripSplit/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Next.js 15" src="https://img.shields.io/badge/Next.js-15-292321">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-3178c6">
+  <img alt="Supabase Postgres" src="https://img.shields.io/badge/Supabase-Postgres-317b60">
+</p>
 
-**Repository:** [mantrakhandelwaljee-lgtm/TripSplit](https://github.com/mantrakhandelwaljee-lgtm/TripSplit). Deployed on Vercel with a fresh Supabase database; functions and database are in Mumbai. The upstream deployment belongs to its author.
+TripSplit connects a shared multi-stop itinerary to a participation-aware expense ledger. Friends can join halfway, leave early, split only selected bills, and finish with an explainable settlement that reconciles to the paisa. The interface retains the source project's warm ember/rose/violet palette, Fraunces display typography and Manrope UI.
 
-## Features
+**Deployment:** Vercel + fresh Supabase PostgreSQL, both configured for Mumbai. **Core requirement:** a database and server session secret. No LLM or paid Maps key participates in expense calculations.
 
-- Create trips, invite by code/link/QR, join midway and rejoin using name + PIN.
-- Multi-stop itinerary with middle insertion, reordering, arrival/departure, stay duration, notes and six travel modes.
-- Free map view with numbered flags in saved stop order, a finish flag, repeated-visit markers, car/walking paths, per-leg distances and Maps handoff. No API key or billing setup.
-- Equal, exact and weighted splits; selected participants; prepaid fixed bookings.
-- Participation windows exclude late joiners and early leavers by default. Optional expense times use the exact join instant; date-only expenses and leave days remain inclusive. Only an admin can explicitly include someone outside their window.
-- Per-person paid/consumed/net balances, category charts, daily spending and simplified settlements.
-- UPI handoff, activity, trip settings, close/reopen, CSV export, isolated demo, light/dark themes and PWA support.
-- Multi-user polling every 2.5 seconds while visible. The core needs no Maps or LLM API.
+> **Provenance:** This is an adaptation of [BanothSidharth/tripsplit-h2s](https://github.com/BanothSidharth/tripsplit-h2s), with substantial fixes and additions. See [THIRD_PARTY.md](THIRD_PARTY.md) for attribution, source permission and competition eligibility considerations. No all-original or event-window authorship claim is made.
 
-## Improvements over the source
+## Start here: a two-minute review
 
-- Expense search across title, payer and participant, plus category filtering and a matching subtotal.
-- Bounded exact settlement search replaces greedy-only simplification. Ordinary groups get a proven minimum; a larger/search-limited group gets a valid plan explicitly labelled “minimum not proven”. Payments go directly from net debtors to net creditors.
-- Working Shares form: no unrelated Exact Amount fields, correct currency, accurate large-number rounding, and active participants selected when changing dates.
-- Server-enforced admin participation overrides, fixed booking audiences, nonempty allocations and protected historical consumers.
-- Transactional trip mutations and row locks serialize simultaneous changes. HTTP edits and deletes require the version originally read; missing versions return 400 and stale versions return 409. Route reorders require each stop version. Database writes and their activity entries commit together.
-- Session identifiers and linked device keys never appear in member responses. Incorrect switch-user credentials retain the previous login; renaming preserves PIN recovery. Production requires a strong session secret.
-- Browser mutations reject foreign origins, and JSON routes reject form/plaintext bodies. Logout revokes copied session access on the server. Remote database TLS verifies the certificate and hostname using Supabase’s official public root CA.
-- Supabase Data API access is blocked with RLS and revoked browser-role grants. The weighted-split database constraint now accepts `shares`.
-- CSV formula protection and currency-aware headers, valid stay times, and protection against relabelling existing bills in another currency.
-- Live audit fixes: endpoint metadata and final-stop modes stay consistent; zero-spend days and individual zero balances remain visible; leaving cannot orphan an automatic split.
-- Reviewed `coderabbit/improve-repo-quality/b740da2d` (reviewed through `78ad8fb`): signed-session expiry, stale-response guards, retryable loading errors, keyboard tabs and indexed ledger lookups. Polling cleanup also prevents requests from restarting after leaving a trip. Sheets trap keyboard focus and restore the opener.
-- Demo corrected to the brief: hotel ₹9,000, dinner ₹2,400, scooter ₹1,200; Neha joins Day 4. Total ₹12,600; Karan pays Aman ₹2,900, Riya ₹1,700, Neha ₹300.
+1. Open the [live app](https://tripsplit-ochre.vercel.app) and choose **Try the demo trip**. Each click creates a disposable copy; demo PINs are `1234`.
+2. Inspect **Route**: Delhi → Jaipur → Ajmer → Pushkar → Udaipur. Edit or move a stop, then open **Map view** and check the numbered flags.
+3. Inspect **Expenses**: ₹9,000 hotel + ₹2,400 dinner + ₹1,200 scooter = **₹12,600**. Neha joins on Day 4 and is excluded from earlier bills.
+4. Inspect **Balances** and **Settle**. Verify the figures below, category/day charts and zero-spend days. Close the trip to lock edits.
+5. For collaboration, open the invite in another browser, join under a new name/PIN, and watch changes arrive through polling. Attempt a stale edit: it must return a conflict instead of silently overwriting.
+
+[Detailed steps](docs/EVALUATION.md) · [Narrated walkthrough](https://tripsplit-ochre.vercel.app/demo/) · [Transcript and captions](docs/demo/README.md)
+
+<a href="https://tripsplit-ochre.vercel.app/demo/"><img src="docs/demo/poster.jpg" width="100%" alt="Watch the TripSplit narrated walkthrough: free map and numbered route flags"></a>
+
+The video is an edited walkthrough of actual production screens with English synthetic voiceover, rather than a continuous screen recording. The transcript is available for text-based review.
+
+## Required features and where to verify them
+
+| Brief area | Implemented behavior | Source / evidence |
+| --- | --- | --- |
+| Trip and group management | Name, endpoints, dates, six base currencies; code/link/QR invites; name/PIN rejoin; join instant; last day; admin/member rules | [Service](lib/service.ts), [acceptance tests](tests/acceptance.test.ts) |
+| Multi-stop route | Add/edit/remove, insert in the middle, reorder; car/cab, bus, train, flight, bike/two-wheeler, walking; arrivals, departures, derived stays and notes | [Route UI](app/components/RouteTab.tsx), [route regressions](tests/audit.test.ts) |
+| Shared persistence | Supabase PostgreSQL; visible clients poll after each request plus a 2.5-second delay; refresh survives browser reloads | [Repository](lib/store/pg.ts), [trip UI](app/t/[code]/TripView.tsx), [hosted checks](scripts/verify-database.ts) |
+| Expense tracking | Title, positive amount, one payer, date/optional instant, six categories, selected participants; equal/exact/weighted splits; named fixed bookings | [Expense UI](app/components/ExpensesTab.tsx), [validation](lib/service.ts) |
+| Participation fairness | Automatic join/last-day eligibility; timed expenses respect same-day join instant; only admins can explicitly override | [Ledger](lib/ledger.ts), [hardening tests](tests/hardening.test.ts) |
+| Running balances | Per-person paid, consumed and net; zero-expense individual rows; total net is zero | [Balances UI](app/components/BalancesTab.tsx), [ledger tests](tests/ledger.test.ts) |
+| Analysis and settlement | Total/per-person spending, category chart, daily trend including zero days, paid vs consumed, bounded minimum-transfer search, close/reopen | [Summary UI](app/components/SettleTab.tsx), [settlement algorithm](lib/settlement.ts) |
+| Mobile and UX | 320px/390px browser checks; light/dark themes; loading/empty/error states; focus-trapped sheets; keyboard tabs; retryable failures | [Live audit](docs/LIVE-AUDIT.md), [styles](app/globals.css) |
+| Deployment and documentation | Public Vercel app, linked GitHub source, environment example, setup, architecture, screenshots and this demo | [Environment example](.env.example), [full checklist](docs/SPEC-CHECKLIST.md) |
+
+The [full requirement matrix](docs/SPEC-CHECKLIST.md) maps every numbered requirement. The brief provides no numeric scoring rubric; these links make the implemented behavior independently inspectable.
+
+## Worked example: independently check the money
+
+| Traveller | Paid | Consumed | Net (paid − consumed) |
+| --- | ---: | ---: | ---: |
+| Aman | ₹9,000 | ₹4,100 | **+₹4,900** |
+| Karan | ₹1,200 | ₹4,100 | −₹2,900 |
+| Riya | ₹2,400 | ₹4,100 | −₹1,700 |
+| Neha, joins Day 4 | ₹0 | ₹300 | −₹300 |
+| **Total** | **₹12,600** | **₹12,600** | **₹0** |
+
+**Settlement:** Karan → Aman ₹2,900; Riya → Aman ₹1,700; Neha → Aman ₹300. The example proves a minimum of **three transfers**. The displayed average, ₹3,150, is a summary statistic; it does not replace participation-based individual consumption.
+
+### How the calculations work
+
+- **Integer money:** rupees are parsed into integer paise. Equal splits assign the remainder deterministically by join day, name and ID. ₹100 among three people becomes ₹33.34 + ₹33.33 + ₹33.33.
+- **Exact and weighted splits:** exact shares must sum to the bill; weights use BigInt largest-remainder allocation. No floating-point or LLM decision controls financial values.
+- **Eligibility:** date-only bills use inclusive join/last days. An optional expense instant excludes people who joined later that day. The creator participates from the planned trip start. Fixed bookings preserve their explicit named audience.
+- **Net:** `paid − consumed`. Net debtors pay net creditors directly, with no self-debt.
+- **Transfers:** bounded exact search with a 250,000-node budget; more than 24 nonzero balances or an exhausted search uses a valid fallback labelled **minimum not proven**. Tests compare small-group counts with an independent subset-partition oracle over 200 deterministic groups.
+
+## All nine brief edge cases
+
+| Case | Handling |
+| --- | --- |
+| Mid-trip join | Earlier automatic bills exclude the joiner; admin-only explicit override |
+| Early departure | Later bills exclude the leaver; historical amounts and creditor status remain |
+| Participant subset | Explicit named audience; other members are unaffected |
+| Payer also participates | Their share is consumed normally; no payment to themselves |
+| Uneven division | Integer remainder allocation exactly reconciles the total |
+| Circular debts | Net balances collapse the cycle into direct settlement payments |
+| Concurrent edits | Trip row locks serialize mutations; required versions reject missing/stale writes with 400/409 |
+| Middle stop insertion | Insertion and position updates commit together; missing/stale anchors roll back |
+| Travel-mode change | Saved per leg, visible after refresh, with financial totals unchanged |
+
+[Service and concurrency tests](tests/service.test.ts) · [ledger edge cases](tests/ledger.test.ts) · [HTTP version tests](tests/concurrency-api.test.ts)
+
+Additional guards cover destination saves creating extra journeys, stale endpoint metadata, departure changes orphaning an automatic bill, empty eligible audiences, exact-total mismatch, zero balances, impossible stay times, currency relabelling after spending, CSV formulas, map repeats/unmatched cities and mobile reorder error feedback.
+
+## Useful extras
+
+- **Free route map:** ordered flags, finish marker, shared flags for repeat visits, city matching, car/walking paths, distances, Fit route, stop focus and mode-aware navigation handoff.
+- **Expense search:** title, payer or participant; category filtering with a matching subtotal.
+- **Weighted shares**, prepaid bookings, activity history, QR invites and CSV export.
+- **INR UPI handoff** per suggested payment; this does not record or confirm payment.
+- **PWA shell support**, self-hosted fonts, light/dark themes and bounded daily-chart pagination.
+
+### Free-map behavior and limits
+
+Leaflet renders attributed OpenStreetMap tiles. Open-Meteo/GeoNames matches **cities** and displays the matched region/country. OSRM/FOSSGIS supplies car/foot paths where available. **Solid lines are returned paths; dashed lines are connections for unsupported modes or unavailable paths.** A motorbike is not silently treated as a bicycle. Unresolved middle locations are never skipped by a connecting path.
+
+No map key or billing setup is required. Cached, abortable lookups do not repeat on every financial poll. Core itinerary and expense functionality remains usable if a map provider fails. Free services have fair-use limits and no availability guarantee; Open-Meteo's free hosted API is for non-commercial use. [Provider policies and details](docs/IMPLEMENTATION.md#free-map).
+
+## Verification and reliability
+
+**Verified 8 December 2026:** 91 automated tests; TypeScript; production build; **33/33 public HTTP acceptance checks**; hosted PostgreSQL concurrency, timestamp persistence, logout revocation, runtime-role and TLS checks. The [mobile-fix CI run passed](https://github.com/mantrakhandelwaljee-lgtm/TripSplit/actions/runs/48069509408). Browser checks covered 320px/390px layouts, map flags, reordered routes, late-join exclusion, exact-split rejection, rounding, charts and settlement.
+
+```sh
+npm run check
+npm run verify:live -- https://tripsplit-ochre.vercel.app
+npm run verify:database
+```
+
+`verify:live` and `verify:database` create isolated QA trips. Hosted checks need the configured server environment. Test counts and CI evidence are dated observations, not guarantees of exhaustive coverage. Physical-phone gestures and native UPI-app handoff remain manual checks.
+
+### Security and consistency
+
+Signed httpOnly sessions expire after 30 days. Four-digit PINs are scrypt-hashed, with failed-attempt lockout; sealed recovery material and device keys are redacted from public member data. Logout revokes this browser's key across trips, retaining other devices and financial history. API mutations reject foreign origins; JSON handlers reject form/plaintext bodies. Remote database TLS verifies the certificate and hostname with Supabase's official public root CA.
+
+The dedicated server role has CRUD access only to the six app tables, no admin privileges or RLS bypass. Browser roles have no table access. The service enforces trip membership and admin rules. Read snapshots and writes use trip locks; financial writes and activity records commit together. This is convenient guest access, not high-assurance account authentication. [Architecture](docs/ARCHITECTURE.md) · [focused security review and limits](docs/LIVE-AUDIT.md#focused-security-fixes).
 
 ## Run locally
 
-Use Node 22 or newer:
+Requires **Node.js 22+** and npm.
 
 ```sh
+git clone https://github.com/mantrakhandelwaljee-lgtm/TripSplit.git
+cd TripSplit
 npm ci
 npm run dev
 ```
 
-Open http://localhost:3000 and choose **Try the demo trip**. Without `DATABASE_URL`, development uses memory; restarting loses those local trips. Production refuses to run without a database. Demo members use PIN `1234`; create real trips with your own PIN.
+Open http://localhost:3000 and choose **Try the demo trip**. With no database URL, development uses memory and loses its trips on restart. Production requires a database.
 
-## Persistent database and Vercel
+### Configure Supabase and deploy to Vercel
 
-1. Create a **fresh** Supabase project. Copy its transaction-pooler Postgres URI (port 6543), with the password URL-encoded.
-2. Copy `.env.example` to `.env.local`. Set `DATABASE_URL` and a random `SESSION_SECRET` of at least 32 characters. Keep these server-only; never prefix them with `NEXT_PUBLIC_`.
-3. Apply the schema using `npm run db:push`. This reads `.env.local` and applies `db/schema.sql` in a transaction. It is safe to rerun. Use the database-owner connection for schema setup. For runtime, provision a dedicated `tripsplit_app` LOGIN with a generated password and apply `db/runtime-access.sql` as the owner. Use that role’s pooler URI in Vercel; never commit either password.
-4. For an existing database, rerun the schema before updating this app: it adds nullable `expenses.occurred_at` and leaves existing expenses date-only. Import this repository into Vercel as a **Next.js** project, root directory `.`. Set `DATABASE_URL`, `SESSION_SECRET`, `APP_TZ=Asia/Kolkata`, and `DATABASE_SSL=true` in its environment. Build command: `npm run build`.
-5. Deploy, then run `npm run verify:live -- https://YOUR-DEPLOYMENT.vercel.app`. This creates a throwaway test trip. Verify multi-device updates and UPI handoff on real phones before submission.
+1. Create a fresh Supabase project and copy its transaction-pooler Postgres URI, port 6543. URL-encode the password.
+2. Copy `.env.example` to `.env.local`; set the variables below. Use a database-owner connection only while applying `npm run db:push`.
+3. Provision a dedicated `tripsplit_app` LOGIN with a generated password; apply [runtime grants/policies](db/runtime-access.sql) as the owner. Replace the local runtime URI with that role's pooler connection.
+4. For existing databases, apply the schema **before** deploying this version; nullable `expenses.occurred_at` preserves old date-only expenses.
+5. Import the repository into Vercel, root `.`, framework Next.js, build `npm run build`. Set server variables in production and preview. Keep `.env.local`, `.local`, and secrets out of Git/deployment uploads.
+6. Deploy, run the acceptance command above, and verify another browser sees shared updates.
 
-Remote database connections verify TLS certificates and hostnames. `db/supabase-root.crt` is the public CA linked by Supabase’s dashboard, bundled into the server deployment. `DATABASE_SSL=false` is accepted only for loopback development databases.
+| Variable | Required? | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | Production | Server-only runtime Postgres pooler URI |
+| `SESSION_SECRET` | Production | Stable random secret, at least 32 characters; signs sessions and protects PIN recovery |
+| `APP_TZ` | Optional | Calendar-day timezone; defaults to `Asia/Kolkata` |
+| `DATABASE_SSL` | Hosted: `true` | Certificate/hostname validation; `false` allowed only on loopback |
+| `NEXT_PUBLIC_MAP_TILE_URL` | Optional | Public tile URL template; defaults to OpenStreetMap |
+| `NEXT_PUBLIC_MAP_SEARCH_URL` | Optional | Public geocoder URL; defaults to Open-Meteo, also accepts Photon-compatible GeoJSON |
 
-Production uses a dedicated server role with CRUD access to the six app tables, no administrative privileges and no RLS bypass. Its explicit policies permit server access; the API enforces trip membership and admin rules. Browser roles remain denied. No Supabase browser Auth setup or client API key is needed. `DATABASE_URL` and `SESSION_SECRET` are Sensitive variables in the project's production and preview environments; `.env.local` and `.local` are excluded from Git and deployment uploads.
+Generate a server secret with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Never prefix database/session secrets with `NEXT_PUBLIC_`. The public Supabase root certificate is bundled; [certificate provenance](db/CERTIFICATE.md) documents its expiry and fingerprint.
 
-| Variable | Purpose |
-| --- | --- |
-| `DATABASE_URL` | Server-only Postgres URI; required in production |
-| `SESSION_SECRET` | Random cookie/PIN encryption key, at least 32 characters; required in production |
-| `APP_TZ` | Calendar-day boundary; defaults to Asia/Kolkata |
-| `DATABASE_SSL` | `true` for hosted DB; `false` only for local Postgres without TLS |
-| `NEXT_PUBLIC_MAP_TILE_URL` | Optional public tile URL template; defaults to OpenStreetMap |
-| `NEXT_PUBLIC_MAP_SEARCH_URL` | Optional public city-search endpoint; defaults to Open-Meteo (also accepts Photon-compatible GeoJSON) |
+## Architecture and project map
 
-## Verification
-
-```sh
-npm run check          # tests, TypeScript and production build
-npm run verify:live -- http://localhost:3000
-npm run verify:database # explicit hosted checks using .env.local
-npm audit
+```mermaid
+flowchart LR
+  Browser[React interface] -->|Signed guest session| API[Next.js API]
+  API -->|Validate membership and versions| Service[Trip service]
+  Service -->|Transaction and trip lock| DB[(Supabase Postgres)]
+  Service --> Ledger[Integer-paise ledger]
+  Ledger --> Settlement[Bounded settlement search]
+  Browser -->|Optional city map| Providers[OSM / GeoNames / OSRM]
 ```
 
-The tests include the nine brief edge cases, a Postgres schema/RLS test using PGlite, and an independent subset-partition oracle checking the minimum settlement count for 200 deterministic groups. Local HTTP checks cover create/join, route editing, all modes, split validation, stale writes, closure and PIN lockout. **Verified on 8 December 2026:** 91 tests, TypeScript, production build, hosted PostgreSQL concurrency/persistence/role checks and **33/33 HTTP checks against https://tripsplit-ochre.vercel.app** passed. Live browser checks confirmed demo creation, refresh persistence, the ₹12,600 settlement, QR invite and a 390px layout without horizontal overflow. Supabase security, performance and health checks report no warning/critical findings. Real-phone UPI handoff remains a manual check.
-
-[Evaluation walkthrough](docs/EVALUATION.md) · [Live audit and branch review](docs/LIVE-AUDIT.md) · [Requirements and evidence](docs/SPEC-CHECKLIST.md) · [Architecture and limits](docs/ARCHITECTURE.md)
+| Path | Responsibility |
+| --- | --- |
+| `app/components/` | Route, map, expense, balances and summary UI |
+| `app/api/` | HTTP endpoints; authorization delegates to the service |
+| `lib/service.ts` | Validation, permissions, participation and atomic mutations |
+| `lib/ledger.ts`, `lib/settlement.ts` | Deterministic allocation and transfer planning |
+| `lib/store/` | PostgreSQL repository and development memory repository |
+| `db/` | Schema, runtime access policies and public TLS certificate |
+| `tests/`, `scripts/verify-*.ts` | Unit/service, HTTP and hosted database evidence |
+| `docs/demo/` | Demo source screens, script, captions and rebuild instructions |
 
 ## Screenshots
 
-The route/expense/desktop screenshots below were captured locally. This additional [production mobile screenshot](docs/screenshots/production-mobile.jpg) was captured from the public deployment.
-
-| Route | Expenses | Settlement |
+| Itinerary | Expenses | Settlement |
 | --- | --- | --- |
-| ![Route](docs/screenshots/route.jpg) | ![Expenses](docs/screenshots/expenses.jpg) | ![Settlement](docs/screenshots/settlement.jpg) |
+| ![Itinerary](docs/screenshots/route.jpg) | ![Expenses](docs/screenshots/expenses.jpg) | ![Settlement](docs/screenshots/settlement.jpg) |
 
-![Desktop dark theme](docs/screenshots/desktop-dark.jpg)
+[Production mobile map](docs/screenshots/production-map.jpg) · [Desktop dark theme](docs/screenshots/desktop-dark.jpg)
 
-Free map on the public deployment, with numbered stop flags and the finish marker:
+## Scope and honest limits
 
-![Production free route map](docs/screenshots/production-map.jpg)
+- Synchronization is polling, not websocket realtime. Reordering uses buttons, not drag-and-drop.
+- One currency per trip; no FX conversion. Supported currencies use two decimal minor units.
+- Last-day eligibility is day-level. Optional expense times use the exact join instant.
+- Settlement recommendations are not recorded payments; native UPI handoff is INR-only.
+- Free map matching is city-level; paths for unsupported modes remain explicitly approximate connections.
+- Cached shell support does not enable offline financial writes.
+- Source reuse and competition eligibility require the permissions described in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-## Free map
-
-Choose **Route → Map view**. Leaflet displays OpenStreetMap tiles with the existing gradient flag styling. Open-Meteo/GeoNames matches city names; the matched region/country appears under every stop so ambiguous results are visible. Use a city and country for a more precise match. This is a city-level overview, not an address/POI search or GPS navigation tool.
-
-OSRM/FOSSGIS supplies car and walking paths where available. Solid lines show returned paths and distances; dashed lines are connections for other modes or unavailable paths. Train, bus, flight and motorbike connections never pretend to be exact routes for those modes. Navigation links preserve each leg's mode, including two-wheelers rather than bicycles. A missing middle location is never silently skipped. Repeated visits share a flag displaying all visit numbers.
-
-Lookups occur when the map is opened or its route changes, not on every poll. City matches are cached for 24 hours in the browser session; routing requests are cached and spaced by at least 1.1 seconds per browser. Provider timeouts, errors and limits leave the itinerary and money features usable. The free services are best effort: [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/), [OSRM/FOSSGIS policy](https://routing.openstreetmap.de/about.html), [Open-Meteo terms](https://open-meteo.com/en/terms). Open-Meteo's free hosted API is for non-commercial use (10,000 calls/day); choose a suitable provider or self-host before commercial/high-volume use. No Google key is shipped.
-
-## Limits
-
-A browser guest session plus a four-digit PIN is convenient trip access, not high-assurance account authentication. Keep invite codes private. PIN attempts are rate-limited per member; shared-device logout clears the browser session. Losing the server secret invalidates sessions and sealed PIN recovery. Settlement entries are recommendations, not confirmation that a real payment occurred. UPI handoff is INR-only. One base currency per trip; no FX conversion. Synchronization uses polling, not websocket realtime. Date-only expenses and last days use inclusive calendar days; optional expense times use the join instant. Logout revokes this browser key across all trips before clearing the cookie; other devices and financial history remain.
-
-Upstream feature descriptions and screenshots are retained separately in [the upstream README](docs/UPSTREAM-README.md); its authorship, event, test-count and deployment statements describe that source version, not this adaptation.
+[Full requirements](docs/SPEC-CHECKLIST.md) · [architecture](docs/ARCHITECTURE.md) · [audit](docs/LIVE-AUDIT.md) · [implementation history and provider policies](docs/IMPLEMENTATION.md)

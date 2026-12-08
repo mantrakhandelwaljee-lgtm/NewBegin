@@ -1,0 +1,56 @@
+[
+  {
+    "start": 0,
+    "duration": 10.78,
+    "title": "One trip. One shared ledger.",
+    "screen": "01-home.jpg"
+  },
+  {
+    "start": 10.78,
+    "duration": 12.95,
+    "title": "Every stop, in the right order.",
+    "screen": "02-route.jpg"
+  },
+  {
+    "start": 23.73,
+    "duration": 12.79,
+    "title": "A free map. A clearer journey.",
+    "screen": "03-map.jpg"
+  },
+  {
+    "start": 36.52,
+    "duration": 12.91,
+    "title": "Add the bill. Choose who shares it.",
+    "screen": "04-expenses.jpg"
+  },
+  {
+    "start": 49.43,
+    "duration": 14.0,
+    "title": "Late joiners. Fair shares.",
+    "screen": "05-split.jpg"
+  },
+  {
+    "start": 63.43,
+    "duration": 12.19,
+    "title": "Paid minus consumed. Always explainable.",
+    "screen": "06-balances.jpg"
+  },
+  {
+    "start": 75.62,
+    "duration": 12.58,
+    "title": "12,600 rupees. Three transfers.",
+    "screen": "07-settlement.jpg"
+  },
+  {
+    "start": 88.2,
+    "duration": 12.18,
+    "title": "See where the money went.",
+    "screen": "08-charts.jpg"
+  },
+  {
+    "start": 100.38,
+    "duration": 13.21,
+    "title": "Close the trip. Keep the record.",
+    "screen": "09-closed.jpg"
+  }
+]
