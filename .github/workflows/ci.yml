@@ -20,4 +20,7 @@ jobs:
             if curl --silent --fail http://localhost:3000 > /dev/null; then break; fi
             sleep 1
           done
+          curl --silent http://localhost:3000/t/TESTAA > /dev/null
+          curl --silent http://localhost:3000/api/demo > /dev/null
+          curl --silent http://localhost:3000/api/trips/TESTAA > /dev/null
           npm run verify:browser

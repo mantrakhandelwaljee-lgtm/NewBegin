@@ -10,7 +10,7 @@ async function main() {
   const member = await memberContext.newPage();
   for (const page of [admin, member]) page.setDefaultTimeout(15e3);
   async function clickText(page, text, scope = "body", last = false) {
-    await page.waitForFunction((t, s) => [...document.querySelectorAll(`${s} button`)].some((el) => el.textContent?.trim() === t && el.offsetParent !== null), {}, text, scope);
+    await page.waitForFunction((t, s) => [...document.querySelectorAll(`${s} button`)].some((el) => el.textContent?.trim() === t && el.offsetParent !== null && Object.keys(el).some((key) => key.startsWith("__reactProps$"))), {}, text, scope);
     const clicked = await page.evaluate((t, s, pickLast) => {
       const matches = [...document.querySelectorAll(`${s} button`)].filter((el) => el.textContent?.trim() === t && el.offsetParent !== null);
       const button = pickLast ? matches.at(-1) : matches[0];
