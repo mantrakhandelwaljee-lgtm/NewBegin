@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://tripsplit-ochre.vercel.app"><strong>Open live app</strong></a> ·
-  <a href="https://tripsplit-ochre.vercel.app/demo/"><strong>Watch narrated demo</strong></a> ·
+  <a href="https://tripsplit-ochre.vercel.app/demo/index.html"><strong>Watch narrated demo</strong></a> ·
   <a href="docs/SPEC-CHECKLIST.md">Requirements evidence</a> ·
   <a href="docs/EVALUATION.md">Evaluation walkthrough</a>
 </p>
@@ -28,9 +28,9 @@ TripSplit connects a shared multi-stop itinerary to a participation-aware expens
 4. Inspect **Balances** and **Settle**. Verify the figures below, category/day charts and zero-spend days. Close the trip to lock edits.
 5. For collaboration, open the invite in another browser, join under a new name/PIN, and watch changes arrive through polling. Attempt a stale edit: it must return a conflict instead of silently overwriting.
 
-[Detailed steps](docs/EVALUATION.md) · [Narrated walkthrough](https://tripsplit-ochre.vercel.app/demo/) · [Transcript and captions](docs/demo/README.md)
+[Detailed steps](docs/EVALUATION.md) · [Narrated walkthrough](https://tripsplit-ochre.vercel.app/demo/index.html) · [Transcript and captions](docs/demo/README.md)
 
-<a href="https://tripsplit-ochre.vercel.app/demo/"><img src="docs/demo/poster.jpg" width="100%" alt="Watch the TripSplit narrated walkthrough: free map and numbered route flags"></a>
+<a href="https://tripsplit-ochre.vercel.app/demo/index.html"><img src="docs/demo/poster.jpg" width="100%" alt="Watch the TripSplit narrated walkthrough: free map and numbered route flags"></a>
 
 The video is an edited walkthrough of actual production screens with English synthetic voiceover, rather than a continuous screen recording. The transcript is available for text-based review.
 

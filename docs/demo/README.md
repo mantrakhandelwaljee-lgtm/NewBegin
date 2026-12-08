@@ -2,7 +2,7 @@
 
 **Duration:** 1 minute 54 seconds · **Format:** 1920×1080, 30 fps, H.264 video / AAC English voiceover.
 
-[Watch on the live deployment](https://tripsplit-ochre.vercel.app/demo/) · [Download MP4](../../public/demo/tripsplit-demo.mp4) · [Captions](captions.srt)
+[Watch on the live deployment](https://tripsplit-ochre.vercel.app/demo/index.html) · [Download MP4](../../public/demo/tripsplit-demo.mp4) · [Captions](captions.srt)
 
 An edited, captioned walkthrough of actual production screens captured on 8 December 2026. It uses an isolated Rajasthan demo, not private user records. This is a screen-based tour with chapter cuts, not a continuous recording of pointer gestures. The unsaved rounding illustration does not change the ₹12,600 worked example.
 
