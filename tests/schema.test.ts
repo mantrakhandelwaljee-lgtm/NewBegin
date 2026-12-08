@@ -27,5 +27,15 @@ it("the real Postgres schema accepts weighted splits, reruns safely, and denies 
       await assert.rejects(db.query("insert into activity(id,trip_id,actor_name,kind,summary) values('00000000-0000-4000-8000-000000000005',$1,'Attacker','trip','fake')", [trip]), /permission denied/);
       await db.exec("reset role");
     }
+    await db.exec("create role tripsplit_app;");
+    const runtimeAccess = readFileSync(new URL("../db/runtime-access.sql", import.meta.url), "utf8");
+    await db.exec(runtimeAccess);
+    await db.exec(runtimeAccess);
+    await db.exec("set role tripsplit_app");
+    assert.equal((await db.query("select * from trips")).rows.length, 1);
+    await assert.rejects(db.query("truncate trips cascade"), /permission denied/);
+    await db.exec("reset role; set role anon");
+    assert.equal((await db.query("select * from trips")).rows.length, 0);
+    await db.exec("reset role");
   } finally { await db.close(); }
 });
