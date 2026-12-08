@@ -1,4 +1,6 @@
 import postgres from "postgres";
+import { randomUUID } from "node:crypto";
+import { databaseTls } from "../database-tls";
 import type { Activity, Expense, ExpenseParticipant, ExpenseWithLinks, Member, Stop, Trip } from "../types";
 import type { Patch, Repo } from "./repo";
 
@@ -49,10 +51,9 @@ export function db(): postgres.Sql {
   if (!client) {
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error("DATABASE_URL is not set. See .env.example.");
-    const isLocal = /localhost|127\.0\.0\.1/.test(url);
     client = postgres(url, {
       prepare: false, // Supabase's transaction pooler rejects prepared statements
-      ssl: isLocal || process.env.DATABASE_SSL === "false" ? false : "require",
+      ssl: databaseTls(url, process.env.DATABASE_SSL),
       max: 5,
       idle_timeout: 20,
       // `date` would otherwise come back as a JS Date and serialise as
@@ -120,6 +121,22 @@ export class PgRepo implements Repo {
       }
     }
     return trips;
+  }
+
+  async revokeSession(anonKey: string) {
+    if (!anonKey) return;
+    await this.transact(async (sql) => {
+      // Match the service's trip lock order so logout cannot race an in-flight mutation.
+      await sql`select t.id from trips t where exists (
+        select 1 from trip_members m where m.trip_id = t.id
+          and (m.anon_key = ${anonKey} or ${anonKey} = any(coalesce(m.alt_keys, '{}')))
+      ) order by t.id for update`;
+      const retired = `retired:${randomUUID()}`;
+      await sql`update trip_members set
+        anon_key = case when anon_key = ${anonKey} then ${retired} else anon_key end,
+        alt_keys = array_remove(coalesce(alt_keys, '{}'), ${anonKey}), version = version + 1
+        where anon_key = ${anonKey} or ${anonKey} = any(coalesce(alt_keys, '{}'))`;
+    });
   }
 
   async updateTrip(id: string, patch: Patch<Trip>, expectVersion?: number) {

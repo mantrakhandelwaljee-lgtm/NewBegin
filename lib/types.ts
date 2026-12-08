@@ -81,7 +81,7 @@ export interface Member {
   name: string;
   anonKey: string;
   joinedDay: Day;
-  /** exact instant of joining, for the audit trail; charging still uses the calendar day */
+  /** exact instant of joining; used when an expense also has an exact time */
   joinedAt: string;
   /** last day this member is charged; null = still on the trip */
   leftDay: Day | null;
@@ -121,6 +121,8 @@ export interface Expense {
   category: Category;
   totalPaise: number;
   occurredOn: Day;
+  /** Optional instant; date-only expenses retain inclusive calendar-day eligibility. */
+  occurredAt?: string | null;
   paidByMemberId: string;
   splitMode: SplitMode;
   audience: Audience;

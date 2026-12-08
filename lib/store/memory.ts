@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Activity, Expense, ExpenseParticipant, ExpenseWithLinks, Member, Stop, Trip } from "../types";
 import type { Patch, Repo } from "./repo";
 
@@ -64,6 +65,18 @@ export class MemoryRepo implements Repo {
       .filter((trip) => tripIds.has(trip.id))
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
       .map((trip) => structuredClone(trip));
+  }
+
+  async revokeSession(anonKey: string) {
+    if (!anonKey) return;
+    await this.withTrip("", async () => {
+      for (const member of this.memberRows.values()) {
+        if (member.anonKey !== anonKey && !(member.altKeys ?? []).includes(anonKey)) continue;
+        if (member.anonKey === anonKey) member.anonKey = `retired:${randomUUID()}`;
+        member.altKeys = (member.altKeys ?? []).filter((key) => key !== anonKey);
+        member.version++;
+      }
+    });
   }
 
   async updateTrip(id: string, patch: Patch<Trip>, expectVersion?: number) {

@@ -77,9 +77,7 @@ export function Field({
   return (
     <div className="col" style={{ gap: 5 }}>
       <div className="field">
-        <label className="label" htmlFor={htmlFor}>
-          {label}
-        </label>
+        {htmlFor ? <label className="label" htmlFor={htmlFor}>{label}</label> : <span className="label">{label}</span>}
         {children}
       </div>
       {hint ? <p className="tiny muted">{hint}</p> : null}
@@ -92,7 +90,7 @@ export function Toast({ message, onDone }: { message: string | null; onDone: () 
     if (!message) return;
     const timer = setTimeout(onDone, 4200);
     return () => clearTimeout(timer);
-  }, [message, onDone, message]);
+  }, [message, onDone]);
 
   if (!message) return null;
   return (
@@ -114,20 +112,36 @@ export function Sheet({
   children: React.ReactNode;
 }) {
   const [mounted, setMounted] = useState(false);
+  const dialog = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !mounted || !dialog.current) return;
+    const pane = dialog.current;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    const controls = () => Array.from(pane.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])"))
+      .filter((element) => element.getClientRects().length && !element.hidden);
+    // Focus the first field where possible; keep keyboard navigation inside the sheet.
+    (pane.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), textarea:not(:disabled)") ?? controls()[0] ?? pane).focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") { event.preventDefault(); close.current(); }
+      if (event.key !== "Tab") return;
+      const items = controls(), first = items[0], last = items.at(-1);
+      if (!first) { event.preventDefault(); pane.focus(); return; }
+      if (!pane.contains(document.activeElement) || (!event.shiftKey && document.activeElement === last)) { event.preventDefault(); first.focus(); }
+      else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
     };
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
+      document.body.style.overflow = previousOverflow;
+      if (previous?.isConnected) previous.focus();
     };
-  }, [open, onClose]);
+  }, [open, mounted]);
 
   if (!open || !mounted) return null;
   // Portalled to <body>: an animated ancestor must never become the containing block
@@ -136,6 +150,8 @@ export function Sheet({
     <div className="sheet-backdrop" onClick={onClose} role="presentation">
       <div
         className="sheet"
+        ref={dialog}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}

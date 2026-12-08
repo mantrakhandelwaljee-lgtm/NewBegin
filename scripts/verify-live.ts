@@ -21,6 +21,12 @@ function check(section: string, name: string, ok: boolean, detail = "") {
 class Client {
   private cookies = new Map<string, string>();
 
+  copySession() {
+    const copy = new Client();
+    copy.cookies = new Map(this.cookies);
+    return copy;
+  }
+
   async call(path: string, method = "GET", body?: unknown) {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers["content-type"] = "application/json";
@@ -51,6 +57,11 @@ function day(offset: number): string {
 
 async function main() {
   console.log(`\nTripSplit live verification against ${BASE}\n${"─".repeat(64)}`);
+
+  const foreign = await fetch(`${BASE}/api/trips`, { method: "POST", headers: { origin: "https://attacker.invalid", "content-type": "application/json" }, body: "{}" });
+  check("security", "foreign-origin browser mutations are rejected", foreign.status === 403);
+  const plaintext = await fetch(`${BASE}/api/trips`, { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" });
+  check("security", "plaintext JSON mutations are rejected", plaintext.status === 415);
 
   const admin = new Client();
   const riya = new Client();
@@ -94,9 +105,12 @@ async function main() {
 
   // logging out must clear the seat without deleting the member
   const beforeLogout = (await riya.call(`/api/trips/${code}`)).data.me?.name;
+  const copiedSession = riya.copySession();
   await riya.call("/api/session", "DELETE");
   const afterLogout = (await riya.call(`/api/trips/${code}`)).data.me;
   check("logout", "logging out clears the session", Boolean(beforeLogout) && afterLogout === null, String(afterLogout));
+  const replay = (await copiedSession.call(`/api/trips/${code}`)).data;
+  check("logout", "a copied logged-out cookie no longer grants membership", replay.me === null && (replay.expenses ?? []).length === 0);
   await riya.call(`/api/trips/${code}/join`, "POST", { name: "Riya", pin: "1234" });
 
   check(
@@ -226,6 +240,11 @@ async function main() {
     participantIds: [],
     version: todayBill.data.expense.version,
   });
+  const unversioned = await riya.call(`/api/trips/${code}/expenses/${todayBill.data.expense.id}`, "PATCH", {
+    title: "Unversioned edit", category: "transport", amount: "100", occurredOn: day(0),
+    paidByMemberId: ids.Verifier, splitMode: "equal", audience: "auto", participantIds: [],
+  });
+  check("5.7", "unversioned edits are rejected", unversioned.status === 400);
   const stale = await riya.call(`/api/trips/${code}/expenses/${todayBill.data.expense.id}`, "PATCH", {
     title: "Riya's version",
     category: "transport",

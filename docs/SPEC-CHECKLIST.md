@@ -1,6 +1,6 @@
 # Spec checklist
 
-Requirements mapping for this adaptation. The public deployment at https://tripsplit-ochre.vercel.app passed 29/29 HTTP checks, alongside hosted PostgreSQL integration checks. Upstream authorship and deployment claims do not apply to this version.
+Requirements mapping for this adaptation. The public deployment at https://tripsplit-ochre.vercel.app passed 33/33 HTTP checks, alongside hosted PostgreSQL integration checks. Upstream authorship and deployment claims do not apply to this version.
 
 Legend: `test:` a unit/service test, `live:` an HTTP check in `npm run verify:live`.
 
@@ -9,7 +9,7 @@ Legend: `test:` a unit/service test, `live:` an HTTP check in `npm run verify:li
 | # | Requirement | Where | Proof |
 | --- | --- | --- | --- |
 | 1 | Create a trip with name, origin, destination, dates, base currency | `lib/service.ts` `createTrip`, `app/Landing.tsx` | `test: 4.1.1`, `live: 4.1.1` |
-| 2 | Invite via shareable link **or** join code | `/t/[code]` link, `People` tab copy, landing join form | `live: home`, manual |
+| 2 | Invite via shareable link **or** join code | `/t/[code]` link, header invite/code/QR, landing join form | `live: home`, manual |
 | 3 | Join an ongoing trip any time, join date/time recorded | `joinTrip` sets `joinedDay` + `joinedAt` | `test: 4.1.2/4.1.3`, `live: 4.1.3` |
 | 4 | Mark someone left/inactive from a point, not charged after | `leftDay` interval, `patchMember` | `test: 4.1.4`, `live: 4.1.4` |
 | 5 | Admin and Member roles, admin manages members and settings | role checks in service, `TripSettings` sheet | `test: 4.1.5`, `live: 4.1.5` |
@@ -64,7 +64,7 @@ Legend: `test:` a unit/service test, `live:` an HTTP check in `npm run verify:li
 
 | # | Requirement | Where | Proof |
 | --- | --- | --- | --- |
-| 1 | Live on a public URL with GitHub linked | https://tripsplit-ochre.vercel.app · GitHub linked in the app and Vercel | 29/29 HTTP checks passed on production |
+| 1 | Live on a public URL with GitHub linked | https://tripsplit-ochre.vercel.app · GitHub linked in the app and Vercel | 33/33 HTTP checks passed on production |
 
 ## 5 Edge cases
 
@@ -76,7 +76,7 @@ Legend: `test:` a unit/service test, `live:` an HTTP check in `npm run verify:li
 | Same person pays and is in the split | their own share never owed back | `test: 4. self-pay` |
 | Amounts that don't divide evenly | remainder to the first, deterministic | `test: 5. uneven amounts` |
 | Circular debts | collapse to ≤ n−1 transfers | `test: 6. circular debts` |
-| Two people edit at once | version guard → 409 + refetch | `test: concurrent edits`, `live: 5.7` |
+| Two people edit at once | required HTTP versions → 400 if missing; stale edits/deletes → 409 + refetch | `test: concurrent edits`, `live: 5.7` |
 | New stop between two existing stops | position renumber in one write | `test: insert a stop in the middle` |
 | Travel mode changed | persisted, money untouched | `test: travel mode` |
 
@@ -86,7 +86,7 @@ Legend: `test:` a unit/service test, `live:` an HTTP check in `npm run verify:li
 | --- | --- |
 | Stack of choice | Next.js 15 + TypeScript + Postgres |
 | Database for persistence | Supabase Postgres, `db/schema.sql` |
-| LLM/maps optional | none used; nothing external can fail the core flow |
+| LLM/maps optional | No LLM; optional free map, with provider errors isolated from the core |
 | No keys committed | `.env.example` only, `.env*` git-ignored |
 | Money logic deterministic, not LLM | `lib/ledger.ts`, pure functions |
 | Handle API limits gracefully | no external API in the money path |
@@ -122,6 +122,19 @@ This adaptation uses a substantial third-party codebase. It is **not** represent
 ## Release verification and remaining manual checks
 
 - Fresh Supabase provisioning, runtime role grants and hosted postgres.js concurrency/persistence checks: complete.
-- Public Vercel deployment and 29/29 `verify:live` checks against that URL: complete.
+- Public Vercel deployment and 33/33 `verify:live` checks against that URL: complete.
 - Real-phone UPI handoff; a new optional demo video for this adaptation.
 - Realtime remains polling; reordering uses buttons; FX and recorded payment confirmation are not implemented.
+
+## Additional audit and map coverage
+
+- Destination saves preserve exactly one mode per adjacent pair. Route operations synchronize endpoint metadata atomically.
+- A last-day change cannot leave an automatic expense without consumers.
+- Zero-spend calendar days are included, with bounded pagination for long trips and prepaid dates outside the planned window.
+- Zero-expense trips retain individual balance rows. Sheets trap/restore focus; tabs support Arrow/Home/End keys; network errors can be retried.
+- Free city map with ordered flags, finish flag, repeated visits, car/walking paths and mode-aware navigation links. Missing locations never create a shortcut over the saved order.
+- See [live audit](LIVE-AUDIT.md) for reviewed branch changes, provider limits and browser evidence.
+
+- Optional expense instants enforce same-day join-time eligibility; old/date-only bills retain inclusive day behavior. The nullable column was migrated on Supabase before release.
+
+- Request security: same-origin mutation guards, JSON-only bodies, server-side logout revocation and verified database TLS; covered by `tests/request-security.test.ts` and HTTP/hosted integration checks.

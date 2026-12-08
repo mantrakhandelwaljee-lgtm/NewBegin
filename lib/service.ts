@@ -363,6 +363,11 @@ async function patchTripUnlocked(repo: Repo, code: string, sessionKey: string, p
     const fresh = await repo.tripById(trip.id);
     throw conflict(fresh?.version ?? trip.version);
   }
+  if (next.origin !== undefined || next.destination !== undefined) {
+    const stops = await repo.stops(trip.id);
+    if (next.origin !== undefined && stops[0]) await repo.updateStop(stops[0].id, { name: next.origin }, stops[0].version);
+    if (next.destination !== undefined && stops.at(-1)) await repo.updateStop(stops.at(-1)!.id, { name: next.destination }, stops.at(-1)!.version);
+  }
   const fresh = (await repo.tripById(trip.id))!;
   if (patch.status && patch.status !== trip.status) {
     await logActivity(
@@ -507,6 +512,12 @@ async function patchMemberUnlocked(repo: Repo, code: string, sessionKey: string,
   }
   if (patch.version !== undefined && patch.version !== target.version) throw conflict(target.version);
   if (!Object.keys(next).length) return target;
+  if (patch.leftDay !== undefined) {
+    const members = (await repo.members(trip.id)).map((person) => person.id === target.id ? { ...person, ...next } : person);
+    const orphan = (await repo.expenses(trip.id)).find((expense) => !resolveParticipants(expense, members).length);
+    if (orphan) throw badRequest(`This would leave “${orphan.title}” with nobody to split it. Choose its participants before changing the last day.`);
+  }
+
 
   const updated = await repo.updateMember(target.id, next, patch.version ?? target.version);
   if (!updated) {
@@ -536,13 +547,14 @@ async function patchMemberUnlocked(repo: Repo, code: string, sessionKey: string,
 }
 
 /** Admin removes someone who joined by mistake. Refused once they touch money. */
-async function removeMemberUnlocked(repo: Repo, code: string, sessionKey: string, memberId: string) {
+async function removeMemberUnlocked(repo: Repo, code: string, sessionKey: string, memberId: string, version?: number) {
   const { trip, member } = await requireMember(repo, code, sessionKey);
   requireAdmin(trip, member);
   requireOpen(trip);
   if (memberId === trip.adminMemberId) throw badRequest("The admin cannot be removed");
   const target = await repo.memberById(memberId);
   if (!target || target.tripId !== trip.id) throw notFound("No such member");
+  if (version !== undefined && version !== target.version) throw conflict(target.version);
 
   const expenses = await repo.expenses(trip.id);
   const tangled = expenses.some(
@@ -588,6 +600,19 @@ function validateStay(arrival: string | null, departure: string | null) {
   if (arrival && departure && arrival > departure) throw badRequest("Departure cannot be before arrival");
 }
 
+/** Keep endpoint metadata and one mode per actual adjacent leg consistent. */
+async function syncRoute(repo: Repo, tripId: string) {
+  const stops = await repo.stops(tripId);
+  for (const [index, stop] of stops.entries()) {
+    const mode = index === stops.length - 1 ? null : stop.modeToNext ?? "car";
+    if (mode !== stop.modeToNext) await repo.updateStop(stop.id, { modeToNext: mode }, stop.version);
+  }
+  const trip = (await repo.tripById(tripId))!;
+  const origin = stops[0]?.name ?? trip.origin, destination = stops.at(-1)?.name ?? trip.destination;
+  if (origin !== trip.origin || destination !== trip.destination) await repo.updateTrip(trip.id, { origin, destination }, trip.version);
+  return repo.stops(tripId);
+}
+
 async function addStopUnlocked(repo: Repo, code: string, sessionKey: string, input: StopInput) {
   const { trip, member } = await requireMember(repo, code, sessionKey);
   requireOpen(trip);
@@ -616,6 +641,7 @@ async function addStopUnlocked(repo: Repo, code: string, sessionKey: string, inp
   const ordered = [...stops];
   ordered.splice(afterIndex + 1, 0, stop);
   await repo.reorderStops(trip.id, ordered.map((row) => row.id));
+  await syncRoute(repo, trip.id);
   await logActivity(repo, trip, member, "stop", `added ${stop.name}`);
   return (await repo.stops(trip.id)).find((row) => row.id === stop.id)!;
 }
@@ -638,7 +664,11 @@ async function patchStopUnlocked(repo: Repo, code: string, sessionKey: string, s
 
   const next: Partial<Stop> = {};
   if (patch.name !== undefined) next.name = cleanName(patch.name, "stop name");
-  if (patch.modeToNext !== undefined) next.modeToNext = cleanMode(patch.modeToNext);
+  if (patch.modeToNext !== undefined) {
+    const stops = await repo.stops(trip.id);
+    const mode = cleanMode(patch.modeToNext);
+    next.modeToNext = stops.at(-1)?.id === stop.id ? null : mode ?? "car";
+  }
   if (patch.arriveOn !== undefined) next.arriveOn = cleanStopTime(patch.arriveOn);
   if (patch.departOn !== undefined) next.departOn = cleanStopTime(patch.departOn);
   if (patch.note !== undefined) next.note = cleanText(patch.note);
@@ -650,21 +680,26 @@ async function patchStopUnlocked(repo: Repo, code: string, sessionKey: string, s
     const fresh = (await repo.stops(trip.id)).find((row) => row.id === stopId);
     throw conflict(fresh?.version ?? stop.version);
   }
+  await syncRoute(repo, trip.id);
   await logActivity(repo, trip, member, "stop", `edited ${next.name ?? stop.name}`);
   return (await repo.stops(trip.id)).find((row) => row.id === stopId)!;
 }
 
-async function deleteStopUnlocked(repo: Repo, code: string, sessionKey: string, stopId: string) {
+async function deleteStopUnlocked(repo: Repo, code: string, sessionKey: string, stopId: string, version?: number) {
   const { trip, member } = await requireMember(repo, code, sessionKey);
   requireOpen(trip);
   const stops = await repo.stops(trip.id);
+  const target = stops.find((row) => row.id === stopId);
+  if (!target) throw notFound("No such stop");
+  if (version !== undefined && version !== target.version) throw conflict(target.version);
   if (stops.length <= 2) throw badRequest("A route needs at least a start and an end");
   const remaining = stops.filter((row) => row.id !== stopId);
   if (remaining.length === stops.length) throw notFound("No such stop");
   await repo.deleteStop(stopId);
   await repo.reorderStops(trip.id, remaining.map((row) => row.id));
+  const route = await syncRoute(repo, trip.id);
   await logActivity(repo, trip, member, "stop", `removed a stop`);
-  return remaining;
+  return route;
 }
 
 async function reorderStopsUnlocked(repo: Repo, code: string, sessionKey: string, orderedIds: string[], versions?: Record<string, number>) {
@@ -677,7 +712,8 @@ async function reorderStopsUnlocked(repo: Repo, code: string, sessionKey: string
   const asked = [...orderedIds].sort().join(",");
   if (current !== asked) throw badRequest("That route is out of date. Refreshing…");
   await repo.reorderStops(trip.id, orderedIds);
-  return repo.stops(trip.id);
+  await logActivity(repo, trip, member, "stop", "reordered the route");
+  return syncRoute(repo, trip.id);
 }
 
 export interface ExpenseInput {
@@ -685,6 +721,7 @@ export interface ExpenseInput {
   category: Category;
   amount: string | number;
   occurredOn: Day;
+  occurredAt?: string | null;
   paidByMemberId: string;
   splitMode?: SplitMode;
   audience?: Audience;
@@ -703,6 +740,16 @@ function buildExpensePayload(
   const title = cleanName(input.title, "title");
   if (!CATEGORIES.some((category) => category.id === input.category)) throw badRequest("Pick a category");
   if (!isDay(input.occurredOn)) throw badRequest("Pick a valid expense date");
+
+  let occurredAt: string | null = null;
+  if (input.occurredAt != null && input.occurredAt !== "") {
+    if (typeof input.occurredAt !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(input.occurredAt) ||
+        !Number.isFinite(Date.parse(input.occurredAt))) throw badRequest("Pick a valid expense time");
+    occurredAt = new Date(input.occurredAt).toISOString();
+    const tripDay = new Intl.DateTimeFormat("en-CA", { timeZone: process.env.APP_TZ || "Asia/Kolkata" }).format(new Date(occurredAt));
+    if (tripDay !== input.occurredOn) throw badRequest("Expense time must fall on its date in the trip timezone");
+  }
 
   let totalPaise: number;
   try { totalPaise = parsePaise(input.amount); } catch (error) {
@@ -739,6 +786,7 @@ function buildExpensePayload(
         category: input.category,
         totalPaise,
         occurredOn: input.occurredOn,
+        occurredAt,
         paidByMemberId: input.paidByMemberId,
         splitMode,
         audience: "explicit",
@@ -772,6 +820,7 @@ function buildExpensePayload(
         category: input.category,
         totalPaise,
         occurredOn: input.occurredOn,
+        occurredAt,
         paidByMemberId: input.paidByMemberId,
         splitMode,
         audience: "explicit",
@@ -795,7 +844,7 @@ function buildExpensePayload(
   }
   const audience: Audience = input.audience === "explicit" || input.isFixed ? "explicit" : "auto";
   if (input.isFixed && input.audience !== "explicit") {
-    for (const person of members) if (activeOn(person, input.occurredOn) && !participants.includes(person.id)) participants.push(person.id);
+    for (const person of members) if (activeOn(person, input.occurredOn, occurredAt) && !participants.includes(person.id)) participants.push(person.id);
   }
   if (audience === "explicit" && participants.length < 1) {
     throw badRequest("Choose at least one person for this split");
@@ -807,6 +856,7 @@ function buildExpensePayload(
       category: input.category,
       totalPaise,
       occurredOn: input.occurredOn,
+      occurredAt,
       paidByMemberId: input.paidByMemberId,
       splitMode,
       audience,
@@ -827,7 +877,7 @@ function buildExpensePayload(
 function validateAudience(trip: Trip, actor: Member, members: Member[], expense: ExpenseWithLinks) {
   const chosen = resolveParticipants(expense, members);
   if (!chosen.length) throw badRequest("No one was active on this date. Select participants explicitly.");
-  if (chosen.some((person) => !activeOn(person, expense.occurredOn))) requireAdmin(trip, actor);
+  if (chosen.some((person) => !activeOn(person, expense.occurredOn, expense.occurredAt))) requireAdmin(trip, actor);
 }
 
 async function addExpenseUnlocked(repo: Repo, code: string, sessionKey: string, input: ExpenseInput) {
@@ -863,7 +913,10 @@ async function patchExpenseUnlocked(
   if (input.version !== undefined && input.version !== existing.version) throw conflict(existing.version);
 
   const members = await repo.members(trip.id);
-  const { payload, participants } = buildExpensePayload(members, input);
+  // Older clients omit this field. Preserve a stored instant when editing.
+  const { payload, participants } = buildExpensePayload(members, {
+    ...input, occurredAt: input.occurredAt === undefined ? existing.occurredAt : input.occurredAt,
+  });
 
   validateAudience(trip, member, members, { ...existing, ...payload, participants });
   const updated = await repo.updateExpense(
@@ -880,11 +933,12 @@ async function patchExpenseUnlocked(
   return (await repo.expenses(trip.id)).find((row) => row.id === expenseId)!;
 }
 
-async function deleteExpenseUnlocked(repo: Repo, code: string, sessionKey: string, expenseId: string) {
+async function deleteExpenseUnlocked(repo: Repo, code: string, sessionKey: string, expenseId: string, version?: number) {
   const { trip, member } = await requireMember(repo, code, sessionKey);
   requireOpen(trip);
   const existing = (await repo.expenses(trip.id)).find((row) => row.id === expenseId);
   if (!existing) throw notFound("No such expense");
+  if (version !== undefined && version !== existing.version) throw conflict(existing.version);
   await repo.deleteExpense(expenseId);
   await logActivity(repo, trip, member, "expense", `deleted ${existing.title}`);
 }

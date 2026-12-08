@@ -2,6 +2,7 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  outputFileTracingIncludes: { "/*": ["./db/supabase-root.crt"] },
   async headers() {
     return [
       {

@@ -5,7 +5,7 @@ import * as service from "../lib/service";
 import { buildLedger, splitShares } from "../lib/ledger";
 import { settlementPlan } from "../lib/settlement";
 import { buildDemo } from "../lib/seed";
-import { today } from "../lib/dates";
+import { addDays, today } from "../lib/dates";
 
 async function fixture() {
   const repo = new MemoryRepo();
@@ -171,4 +171,37 @@ it("rejects impossible stay times and currency relabelling after spending", asyn
   await assert.rejects(service.addStop(repo, code, "admin-secret", { name: "Hotel", arriveOn: "2026-12-02T12:00", departOn: "2026-12-01T12:00" }), /before/);
   await service.addExpense(repo, code, "admin-secret", { title: "Breakfast", amount: "100", category: "food", occurredOn: today(), paidByMemberId: member.id });
   await assert.rejects(service.patchTrip(repo, code, "admin-secret", { currency: "USD" }), /Currency/);
+});
+
+it("timed expenses honor the join instant while date-only expenses stay inclusive", async () => {
+  const { repo, code, trip, member, riya } = await fixture();
+  const day = today();
+  // Noon in the default trip timezone; both expense instants fall on the same day.
+  await repo.updateMember(riya.id, { joinedDay: day, joinedAt: `${day}T06:30:00.000Z` });
+  const base = { title: "Meal", amount: "100", category: "food" as const, occurredOn: day, paidByMemberId: member.id };
+  const before = await service.addExpense(repo, code, "admin-secret", { ...base, occurredAt: `${day}T05:30:00.000Z` });
+  const after = await service.addExpense(repo, code, "admin-secret", { ...base, occurredAt: `${day}T07:30:00.000Z` });
+  const dayOnly = await service.addExpense(repo, code, "admin-secret", base);
+  const rows = buildLedger(await service.snapshotByCode(repo, code)).expenses;
+  const names = (id: string) => rows.find((row) => row.id === id)!.participants.map((p) => p.name).sort();
+  assert.deepEqual(names(before.id), ["Aman"]);
+  assert.deepEqual(names(after.id), ["Aman", "Riya"]);
+  assert.deepEqual(names(dayOnly.id), ["Aman", "Riya"]);
+  await assert.rejects(service.addExpense(repo, code, "riya-secret", { ...base, occurredAt: `${day}T05:30:00.000Z`, audience: "explicit", participantIds: [riya.id] }), /admin/i);
+  const overridden = await service.addExpense(repo, code, "admin-secret", { ...base, occurredAt: `${day}T05:30:00.000Z`, audience: "explicit", participantIds: [riya.id] });
+  assert.equal(overridden.participants[0].memberId, riya.id);
+  const edited = await service.patchExpense(repo, code, "admin-secret", before.id, { ...base, version: before.version });
+  assert.equal(edited.occurredAt, before.occurredAt);
+  await assert.rejects(service.addExpense(repo, code, "admin-secret", { ...base, occurredAt: "not a date" }), /time/i);
+  assert.equal((await repo.tripByCode(code))!.id, trip.id);
+});
+
+it("rejects a departure that would leave an automatic expense with no participants", async () => {
+  const { repo, code, member, riya } = await fixture();
+  const day = today();
+  await service.addExpense(repo, code, "admin-secret", { title: "Tomorrow", amount: "10", category: "food", occurredOn: addDays(day, 1), paidByMemberId: member.id });
+  await service.patchMember(repo, code, "admin-secret", member.id, { leftDay: day });
+  await assert.rejects(service.patchMember(repo, code, "admin-secret", riya.id, { leftDay: day }), /nobody to split/i);
+  assert.equal((await repo.memberById(riya.id))!.leftDay, null);
+  assert.equal(buildLedger(await service.snapshotByCode(repo, code)).totalPaise, 1000);
 });

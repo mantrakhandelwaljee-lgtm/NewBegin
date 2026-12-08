@@ -82,6 +82,8 @@ alter table trip_members add column if not exists alt_keys text[] not null defau
 alter table trip_members add column if not exists failed_pins integer not null default 0;
 alter table trip_members add column if not exists locked_until timestamptz;
 alter table expense_participants add column if not exists weight integer not null default 1;
+-- Existing expenses have no time and continue to use inclusive calendar days.
+alter table expenses add column if not exists occurred_at timestamptz;
 
 create table if not exists activity (
   id uuid primary key,

@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { readJson, route, sessionKeyFor, sessionKeyOf } from "@/lib/api";
+import { readJson, requireVersion, route, sessionKeyFor, sessionKeyOf } from "@/lib/api";
 import { memberFor, outsiderView, patchTrip, snapshotByCode, withLedger, type TripPatch } from "@/lib/service";
 import { getRepo } from "@/lib/store";
 
@@ -23,6 +23,7 @@ export async function PATCH(req: NextRequest, context: Context) {
   const { key } = sessionKeyFor(req);
   return route(async () => {
     const body = await readJson<TripPatch>(req);
+    requireVersion(body.version);
     const trip = await patchTrip(getRepo(), code, key, body);
     return { trip };
   }, key);

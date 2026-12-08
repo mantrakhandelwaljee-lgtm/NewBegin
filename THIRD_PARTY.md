@@ -9,3 +9,5 @@ Its interface, Fraunces/Manrope typography, palettes, animations, components, AP
 No repository license file was present in that snapshot. Public availability alone does not grant a general redistribution license. Obtain the author's permission before redistribution or use in a competition; attribution alone does not supply permission. The supplied competition brief also restricts reuse and plagiarism, so eligibility must be checked before submission. No event-window or solo-authorship claim is made for this adaptation.
 
 The upstream README is archived in `docs/UPSTREAM-README.md` as source context. Its demo video is not presented as a demo of this adaptation. Third-party dependencies retain their respective licenses.
+
+The optional map uses Leaflet 1.9.4 (BSD-2-Clause), OpenStreetMap tiles/data (ODbL attribution), Open-Meteo/GeoNames geocoding (CC BY 4.0 attribution) and OSRM/FOSSGIS routing. Their provider links are visible in Map view; usage limits are linked in the README. Optional Photon-compatible geocoding returns OSM-derived data.

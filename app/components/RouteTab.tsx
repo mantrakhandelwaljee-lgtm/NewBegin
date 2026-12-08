@@ -1,10 +1,13 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { MODES, type Mode, type Stop } from "@/lib/types";
 import Icon from "./icons";
 import { Field, Sheet } from "./ui";
 import type { TabProps } from "./types";
+
+const RouteMap = dynamic(() => import("./RouteMap"), { ssr: false, loading: () => <p className="tiny muted" role="status">Preparing the route map…</p> });
 
 function modeOf(stop: Stop): Mode {
   return stop.modeToNext ?? "car";
@@ -37,6 +40,7 @@ function stayLabel(stop: Stop): string {
 }
 
 export default function RouteTab({ data, mutate, onToast }: TabProps) {
+  const [view, setView] = useState<"itinerary" | "map">("itinerary");
   const [editing, setEditing] = useState<Stop | null>(null);
   const [modeStop, setModeStop] = useState<Stop | null>(null);
   const [adding, setAdding] = useState(false);
@@ -85,7 +89,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
             <p className="eyebrow">Itinerary</p>
             <h2 style={{ marginTop: 6 }}>The route</h2>
             <p className="tiny muted">
-              {stops.length} stops · {stops.filter((stop) => stop.modeToNext).length} journeys · {Math.round(progress)}%
+              {stops.length} stops · {Math.max(stops.length - 1, 0)} {stops.length === 2 ? "journey" : "journeys"} · {Math.round(progress)}%
               elapsed
             </p>
           </div>
@@ -97,7 +101,11 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
           ) : null}
         </div>
 
-        {stops.length === 0 ? (
+        <div className="chips route-view-switch" role="group" aria-label="Route view">
+          <button type="button" className="chip" aria-pressed={view === "itinerary"} onClick={() => setView("itinerary")}><Icon name="route" size={15} />Itinerary</button>
+          <button type="button" className="chip" aria-pressed={view === "map"} onClick={() => setView("map")}><Icon name="pin" size={15} />Map view</button>
+        </div>
+        {view === "map" ? <RouteMap stops={stops} /> : stops.length === 0 ? (
           <p className="muted small">No stops yet. Add the first one.</p>
         ) : (
           <div className="route-line stagger">
@@ -253,6 +261,7 @@ function StopSheet({
   mutate: TabProps["mutate"];
   onToast: (message: string | null) => void;
 }) {
+  const destination = Boolean(stop && stops.at(-1)?.id === stop.id);
   const [name, setName] = useState(stop?.name ?? "");
   const [mode, setMode] = useState<Mode>(stop?.modeToNext ?? "car");
   const [arriveOn, setArriveOn] = useState(stop?.arriveOn ?? "");
@@ -275,7 +284,7 @@ function StopSheet({
                 method: "PATCH",
                 body: {
                   name,
-                  modeToNext: mode,
+                  modeToNext: destination ? null : mode,
                   arriveOn: arriveOn || null,
                   departOn: departOn || null,
                   note,
@@ -325,7 +334,7 @@ function StopSheet({
           </Field>
         ) : null}
 
-        <Field label="Travel mode onwards">
+        {destination ? <p className="tiny muted">This is the destination, so there is no onward journey.</p> : <Field label="Travel mode onwards">
           <div className="chips">
             {MODES.map((option) => (
               <button
@@ -340,7 +349,7 @@ function StopSheet({
               </button>
             ))}
           </div>
-        </Field>
+        </Field>}
 
         <div className="row" style={{ gap: 10 }}>
           <Field label="Arrive" htmlFor="arrive-on">
@@ -349,7 +358,7 @@ function StopSheet({
               className="input"
               type="datetime-local"
               value={arriveOn}
-              onChange={(event) => setArriveOn(event.target.value)}
+              onInput={(event) => setArriveOn(event.currentTarget.value)}
             />
           </Field>
           <Field label="Depart" htmlFor="depart-on">
@@ -358,7 +367,7 @@ function StopSheet({
               className="input"
               type="datetime-local"
               value={departOn}
-              onChange={(event) => setDepartOn(event.target.value)}
+              onInput={(event) => setDepartOn(event.currentTarget.value)}
             />
           </Field>
         </div>
@@ -411,7 +420,7 @@ function StopSheet({
               onClick={async () => {
                 if (!window.confirm(`Remove ${stop.name} from the route?`)) return;
                 setBusy(true);
-                const ok = await mutate(`/stops/${stop.id}`, { method: "DELETE" });
+                const ok = await mutate(`/stops/${stop.id}`, { method: "DELETE", body: { version: stop.version } });
                 setBusy(false);
                 if (ok) await onDeleted();
               }}

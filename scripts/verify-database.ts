@@ -30,9 +30,11 @@ async function main() {
   console.log("PASS: concurrent insertions serialize through separate pooled transactions");
 
   const input = { title: "Pooled transaction bill", amount: "100.01", category: "food" as const,
-    occurredOn: today(), paidByMemberId: created.member.id, splitMode: "shares" as const,
+    occurredOn: today(), occurredAt: new Date().toISOString(), paidByMemberId: created.member.id, splitMode: "shares" as const,
     shareWeights: { [created.member.id]: 2 } };
   const expense = await service.addExpense(repo, code, actor, input);
+  assert.equal((await repo.expenses(created.trip.id))[0].occurredAt, input.occurredAt);
+  console.log("PASS: optional expense instant survives the hosted timestamp round trip");
   const writes = await Promise.allSettled(["First", "Second"].map((title) => service.patchExpense(repo, code, actor, expense.id, { ...input, title, version: expense.version })));
   assert.equal(writes.filter((row) => row.status === "fulfilled").length, 1);
   const rejected = writes.find((row) => row.status === "rejected") as PromiseRejectedResult;
@@ -45,6 +47,16 @@ async function main() {
   await assert.rejects(service.addExpense(repo, code, actor, input), /closed/);
   assert.equal((await repo.expenses(created.trip.id)).length, 3);
   console.log("PASS: independent bills compose and closure blocks subsequent writes");
+
+  const peer = randomUUID();
+  await service.joinTrip(repo, code, "Database tester", peer, "4821");
+  const beforeLogout = buildLedger(await service.snapshotByCode(repo, code)).totalPaise;
+  await repo.revokeSession(actor);
+  assert.equal(await service.memberFor(repo, code, actor), null);
+  assert.equal(await service.memberFor(repo, demo.trip.code, actor), null);
+  assert.equal((await service.memberFor(repo, code, peer))!.id, created.member.id);
+  assert.equal(buildLedger(await service.snapshotByCode(repo, code)).totalPaise, beforeLogout);
+  console.log("PASS: server logout revokes all matching trip keys, preserving other devices and history");
 
   const role = await db()`select current_user as name, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls from pg_roles where rolname=current_user`;
   assert.equal(role[0].name, "tripsplit_app");

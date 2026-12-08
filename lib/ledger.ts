@@ -20,9 +20,13 @@ export type { ExpenseLedgerRow, Ledger, PersonLedger, Transfer };
  */
 
 /** Membership is an interval: both ends inclusive, so a Day-4 joiner pays for Day 4. */
-export function activeOn(member: Member, day: Day): boolean {
+export function activeOn(member: Member, day: Day, occurredAt?: string | null): boolean {
   if (member.joinedDay > day) return false;
   if (member.leftDay !== null && day > member.leftDay) return false;
+  // The creator is a participant from the trip's start, even if they entered
+  // a historical trip later. Date-only expenses keep the inclusive-day rule.
+  if (occurredAt && member.role !== "admin" && member.joinedDay === day &&
+      Date.parse(occurredAt) < Date.parse(member.joinedAt)) return false;
   return true;
 }
 
@@ -89,7 +93,7 @@ export function resolveParticipants(
 
   const chosen = new Map<string, Member>();
   for (const member of members) {
-    if (activeOn(member, expense.occurredOn)) chosen.set(member.id, member);
+    if (activeOn(member, expense.occurredOn, expense.occurredAt)) chosen.set(member.id, member);
   }
   for (const member of members) {
     if (includes.has(member.id)) chosen.set(member.id, member);
@@ -147,6 +151,7 @@ export function buildLedger(snapshot: Snapshot): Ledger {
   const { trip, members, expenses } = snapshot;
   const paid = new Map<string, number>();
   const consumed = new Map<string, number>();
+  const memberById = new Map(members.map((member) => [member.id, member]));
   for (const member of members) {
     paid.set(member.id, 0);
     consumed.set(member.id, 0);
@@ -160,12 +165,12 @@ export function buildLedger(snapshot: Snapshot): Ledger {
     a.occurredOn === b.occurredOn ? (a.id < b.id ? -1 : 1) : (a.occurredOn < b.occurredOn ? -1 : 1),
   )) {
     const shares = shareMap(expense, members);
-    if (!members.some((member) => member.id === expense.paidByMemberId) ||
-        [...shares].some(([id, value]) => !members.some((member) => member.id === id) || !Number.isSafeInteger(value) || value < 0) ||
+    if (!memberById.has(expense.paidByMemberId) ||
+        [...shares].some(([id, value]) => !memberById.has(id) || !Number.isSafeInteger(value) || value < 0) ||
         [...shares.values()].reduce((sum, value) => sum + value, 0) !== expense.totalPaise) {
       throw new Error(`Invalid allocation for "${expense.title}"`);
     }
-    const payer = members.find((m) => m.id === expense.paidByMemberId);
+    const payer = memberById.get(expense.paidByMemberId);
     const paidByName = payer ? payer.name : "Someone who left";
 
     paid.set(expense.paidByMemberId, (paid.get(expense.paidByMemberId) ?? 0) + expense.totalPaise);
@@ -173,7 +178,7 @@ export function buildLedger(snapshot: Snapshot): Ledger {
     const participants = [...shares.entries()]
       .map(([memberId, paise]) => ({
         memberId,
-        name: members.find((m) => m.id === memberId)?.name ?? "Unknown",
+        name: memberById.get(memberId)?.name ?? "Unknown",
         paise,
       }))
       .sort((a, b) => b.paise - a.paise || (a.memberId < b.memberId ? -1 : 1));
@@ -236,9 +241,9 @@ export function buildLedger(snapshot: Snapshot): Ledger {
     settlement: plan.payments
       .map((transfer) => ({
         fromMemberId: transfer.from,
-        fromName: members.find((m) => m.id === transfer.from)?.name ?? "Unknown",
+        fromName: memberById.get(transfer.from)?.name ?? "Unknown",
         toMemberId: transfer.to,
-        toName: members.find((m) => m.id === transfer.to)?.name ?? "Unknown",
+        toName: memberById.get(transfer.to)?.name ?? "Unknown",
         paise: transfer.paise,
       }))
       .filter((transfer) => transfer.paise > 0),
