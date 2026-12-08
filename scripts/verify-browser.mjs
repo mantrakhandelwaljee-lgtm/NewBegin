@@ -22,6 +22,16 @@ async function main() {
   async function fill(page, selector, value) {
     await page.locator(selector).fill(value);
   }
+  async function fillDate(page, selector, value) {
+    await page.focus(selector);
+    await page.$eval(selector, async (input, next) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, next);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }, value);
+    assert.equal(await page.$eval(selector, (input) => input.value), value);
+  }
   async function snapshot(page, code) {
     return page.evaluate(async (tripCode) => {
       const response = await fetch(`/api/trips/${tripCode}`);
@@ -35,7 +45,7 @@ async function main() {
     await page.waitForSelector("[role=dialog] #expense-title");
     await fill(page, "#expense-title", title);
     await fill(page, "#expense-amount", amount);
-    if (date) await fill(page, "#expense-date", date);
+    if (date) await fillDate(page, "#expense-date", date);
     if (onlyAman) {
       for (const name of ["Karan", "Riya", "Neha", "Tester"]) {
         const selected = await page.evaluate((person) => {
@@ -63,6 +73,7 @@ async function main() {
     let data = await snapshot(admin, code);
     const previous = data.ledger.expenses.find((row) => row.title === "Before tester joined");
     assert.ok(previous && !previous.participants.some((p) => p.name === "Tester"), "late joiner is excluded from earlier timed expense");
+    console.log("Passed: late join");
     await admin.click("#tab-route");
     await clickText(admin, "Add stop");
     await fill(admin, "#stop-name", "Chittorgarh");
@@ -74,11 +85,13 @@ async function main() {
     data = await snapshot(admin, code);
     const names = data.stops.map((stop) => stop.name);
     assert.equal(names[names.indexOf("Jaipur") + 1], "Chittorgarh");
+    console.log("Passed: shared route insertion");
     await admin.click("#tab-balances");
     await admin.waitForFunction(() => document.body.textContent?.includes("Tester"));
     await addExpense(admin, "Private lunch", "100", true);
     data = await snapshot(admin, code);
     assert.deepEqual(data.ledger.expenses.find((row) => row.title === "Private lunch").participants.map((p) => p.name), ["Aman"]);
+    console.log("Passed: partial split");
     await member.click("#tab-expenses");
     await member.waitForFunction(() => [...document.querySelectorAll("button.item")].some((el) => el.textContent?.includes("Private lunch")));
     for (const page of [admin, member]) {
@@ -95,12 +108,15 @@ async function main() {
     data = await snapshot(admin, code);
     assert.ok(data.ledger.expenses.some((row) => row.title === "Admin edit wins"));
     assert.ok(!data.ledger.expenses.some((row) => row.title === "Stale edit"));
+    console.log("Passed: stale edit rejected");
     await member.click('[role=dialog] button[aria-label="Close"]');
     await member.click("#tab-balances");
     data = await snapshot(member, code);
-    await fill(member, 'input[aria-label="Last day for Tester"]', data.serverToday);
-    await member.keyboard.press("Tab");
-    await member.waitForFunction(async (tripCode, day) => (await (await fetch(`/api/trips/${tripCode}`)).json()).members.some((p) => p.name === "Tester" && p.leftDay === day), {}, code, data.serverToday);
+    const lastDayInput = 'input[aria-label="Last day for Tester"]';
+    await fillDate(member, lastDayInput, data.serverToday);
+    await member.$eval(lastDayInput, (input) => input.blur());
+    await member.waitForFunction(async (tripCode, day) => (await (await fetch(`/api/trips/${tripCode}`)).json()).members.some((p) => p.name === "Tester" && p.leftDay === day), { polling: 500 }, code, data.serverToday);
+    console.log("Passed: departure saved");
     const tomorrow = /* @__PURE__ */ new Date(`${data.serverToday}T00:00:00Z`);
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
     await addExpense(admin, "After leaving", "100", false, tomorrow.toISOString().slice(0, 10));
