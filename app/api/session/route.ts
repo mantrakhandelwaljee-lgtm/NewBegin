@@ -1,0 +1,17 @@
+import { NextResponse } from "next/server";
+import { SESSION_COOKIE } from "@/lib/session";
+
+/** Clears the guest session. The member row itself is untouched: rejoining needs name + PIN. */
+export async function DELETE() {
+  const response = NextResponse.json({ ok: true }, { headers: { "cache-control": "no-store" } });
+  response.cookies.set({
+    name: SESSION_COOKIE,
+    value: "",
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+  });
+  return response;
+}

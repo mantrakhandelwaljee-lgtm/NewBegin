@@ -1,8 +1,0 @@
-project_id = "tripsplit"
-
-[auth]
-enable_anonymous_sign_ins = true
-
-[functions.tripsplit]
-# The function validates the user JWT with auth.getUser itself.
-verify_jwt = false
