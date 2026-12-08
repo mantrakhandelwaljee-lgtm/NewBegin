@@ -268,6 +268,7 @@ function ExpenseSheet({
     if (splitMode === "equal") {
       if (selected.size === 0) return [];
       const ids = members.filter((member) => selected.has(member.id)).map((member) => member.id);
+      if (!ids.length) return [];
       const parts = splitEqual(totalPaise, ids.length);
       return ids.map((id, index) => ({ id, paise: parts[index] }));
     }
@@ -484,8 +485,9 @@ function ExpenseSheet({
             </div>
             {previewShares.length > 0 ? (
               <p className="tiny muted">
-                {formatPaise(previewShares[0].paise, currency)} each for {previewShares.length}
-                {previewShares.some((share) => share.paise !== previewShares[0].paise) ? " (rounded, extra paisa to the senior member)" : ""}
+                {previewShares.some((share) => share.paise !== previewShares[0].paise)
+                  ? `${formatPaise(Math.min(...previewShares.map((share) => share.paise)), currency)}–${formatPaise(Math.max(...previewShares.map((share) => share.paise)), currency)} per person · ${previewShares.length} travellers (remainder assigned by seniority)`
+                  : `${formatPaise(previewShares[0].paise, currency)} each for ${previewShares.length}`}
               </p>
             ) : null}
             {[...selected].some((id) => !activeIds.includes(id)) ? (
@@ -527,6 +529,7 @@ function ExpenseSheet({
                 onClick={() => {
                   if (!totalPaise) return;
                   const ids = members.filter((member) => activeOn(member, occurredOn, occurredAt)).map((member) => member.id);
+                  if (!ids.length) { setError("No travellers were active on this date. Enter exact amounts for the intended participants."); return; }
                   const parts = splitEqual(totalPaise, ids.length);
                   const next: Record<string, string> = {};
                   ids.forEach((id, index) => {

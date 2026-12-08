@@ -39,3 +39,9 @@ Used Cloudflare's [security-audit skill](https://github.com/cloudflare/security-
 The Mac's sandbox could deny networking/files but could not enforce the skill's required memory limits. The user explicitly approved normal project tests, approved database checks and deployment verification as an exception. No destructive, load, or third-party-user security tests were used.
 
 Verification: 91 tests, TypeScript and production build passed; 33 local HTTP checks passed; the hosted suite verified timestamp persistence, concurrent writes, logout revocation, role restrictions and the strict TLS connection. Production release `10491f4` passed all **33/33 HTTP checks** at https://tripsplit-ochre.vercel.app, including same-origin/plaintext guards and logout replay denial. [GitHub CI passed](https://github.com/mantrakhandelwaljee-lgtm/TripSplit/actions/runs/48067720729). The deployed map resolved all five sample cities, displayed the Jaipur–Ajmer car path and finish flag, and fit 320px dark / 390px light layouts with zero horizontal overflow. A [production screenshot](screenshots/production-map.jpg) records the result.
+
+## Mobile follow-up
+
+Exercised the public demo at 390px and the summary at 320px. Moving Ajmer up and back persisted the route, with the financial total unchanged. An invalid ₹99 exact allocation for ₹100 was rejected; Fill equally produced ₹33.34/₹33.33/₹33.33, excluded Neha on Day 2, and the saved expense reconciled through the summary with net balances summing to zero.
+
+Fixed three UI gaps without changing the design: keep the stop editor busy until a reorder succeeds and preserve it on failure; show a per-person range rather than claiming every rounded share is identical; guard Fill equally when no traveller is eligible. Existing regression suite, TypeScript and production build cover the release, followed by production browser checks. These are browser viewport checks, not physical-phone or native payment-app verification.

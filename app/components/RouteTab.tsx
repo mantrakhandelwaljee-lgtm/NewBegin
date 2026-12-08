@@ -61,11 +61,12 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
   async function move(index: number, delta: number) {
     const next = [...stops];
     const target = index + delta;
-    if (target < 0 || target >= next.length) return;
+    if (index < 0 || target < 0 || target >= next.length) return false;
     [next[index], next[target]] = [next[target], next[index]];
     setBusy(true);
-    await mutate("/stops", { method: "PUT", body: { order: next.map((stop) => stop.id), versions: Object.fromEntries(stops.map((stop) => [stop.id, stop.version])) } });
+    const ok = await mutate("/stops", { method: "PUT", body: { order: next.map((stop) => stop.id), versions: Object.fromEntries(stops.map((stop) => [stop.id, stop.version])) } });
     setBusy(false);
+    return ok;
   }
 
   async function setMode(stop: Stop, mode: Mode) {
@@ -204,9 +205,9 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
           index={stops.findIndex((row) => row.id === editing.id)}
           onMove={async (delta) => {
             const index = stops.findIndex((row) => row.id === editing.id);
-            setEditing(null);
-            await move(index, delta);
-            onToast("Stop moved");
+            const ok = await move(index, delta);
+            if (ok) { setEditing(null); onToast("Stop moved"); }
+            return ok;
           }}
           onClose={() => setEditing(null)}
           onSaved={async () => {
@@ -254,7 +255,7 @@ function StopSheet({
   stop: Stop | null;
   stops: Stop[];
   index?: number;
-  onMove?: (delta: number) => void | Promise<void>;
+  onMove?: (delta: number) => Promise<boolean>;
   onClose: () => void;
   onSaved: () => Promise<void>;
   onDeleted: () => Promise<void>;
@@ -394,7 +395,12 @@ function StopSheet({
               type="button"
               className="btn btn-sm"
               disabled={busy || index === 0}
-              onClick={() => onMove(-1)}
+              onClick={async () => {
+                setBusy(true); setError(null);
+                const ok = await onMove(-1);
+                setBusy(false);
+                if (!ok) setError("The stop did not move. Check your connection or retry with the refreshed route.");
+              }}
             >
               <Icon name="up" size={14} />
               Move up
@@ -403,7 +409,12 @@ function StopSheet({
               type="button"
               className="btn btn-sm"
               disabled={busy || index === stops.length - 1}
-              onClick={() => onMove(1)}
+              onClick={async () => {
+                setBusy(true); setError(null);
+                const ok = await onMove(1);
+                setBusy(false);
+                if (!ok) setError("The stop did not move. Check your connection or retry with the refreshed route.");
+              }}
             >
               <Icon name="down" size={14} />
               Move down
