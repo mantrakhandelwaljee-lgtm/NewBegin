@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type * as Leaflet from "leaflet";
 import { MODES, type Stop } from "@/lib/types";
 import { directionsUrl, flagGroups, mapSearchUrl, mapSegments, type LocatedStop } from "@/lib/route-map";
@@ -8,6 +8,8 @@ import { roadRoute } from "@/lib/map-routing";
 import Icon from "./icons";
 import { PhotoImage } from "./PhotoField";
 import { stopPlace } from "@/lib/photo-url";
+import { usePlacePreview } from "./usePlacePreview";
+import PlacePreviewCard from "./PlacePreviewCard";
 
 export default function RouteMap({ stops, code, demo }: { stops: Stop[]; code: string; demo?: boolean }) {
   const currentStops = useRef(stops);
@@ -26,6 +28,7 @@ export default function RouteMap({ stops, code, demo }: { stops: Stop[]; code: s
   const [mobile, setMobile] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [roads, setRoads] = useState<Record<string, number>>({});
+  const { previewTarget, showPreview, scheduleClose, keepPreviewOpen, hidePreview } = usePlacePreview();
   const signature = JSON.stringify(stops.map((stop) => ({ id: stop.id, name: stop.name, position: stop.position, modeToNext: stop.modeToNext })));
 
   useEffect(() => {
@@ -47,6 +50,7 @@ export default function RouteMap({ stops, code, demo }: { stops: Stop[]; code: s
       setMobile(L.Browser.mobile);
       current = L.map(host.current, { center: [22.9, 79.1], zoom: 5, scrollWheelZoom: false, dragging: !L.Browser.mobile, touchZoom: true });
       map.current = current;
+      current.on("movestart zoomstart", hidePreview);
       L.tileLayer(process.env.NEXT_PUBLIC_MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19, keepBuffer: 0, updateWhenIdle: true, updateWhenZooming: false,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
@@ -109,8 +113,16 @@ export default function RouteMap({ stops, code, demo }: { stops: Stop[]; code: s
           }
           return popup;
         }, { maxWidth: 240, minWidth: 170, autoPanPadding: [8, 8] })
-          .on("mouseover", () => { if (!marker.isPopupOpen()) marker.openPopup(); })
+          .on("mouseover", () => {
+            const first = group[0];
+            const stop = currentStops.current.find((row) => row.id === first.stop.id) ?? first.stop;
+            if (group.length === 1 && !stopPlace(code, stop, demo).src) {
+              showPreview(stop, first.number - 1, ordered.length, marker.getElement(), matched[stop.id]);
+            } else if (!marker.isPopupOpen()) marker.openPopup();
+          })
+          .on("mouseout", scheduleClose)
           .on("click", () => {
+            hidePreview();
             setSelected(group[0].stop.id);
             if (!marker.isPopupOpen()) marker.openPopup();
           }).addTo(current);
@@ -154,7 +166,7 @@ export default function RouteMap({ stops, code, demo }: { stops: Stop[]; code: s
     }
     render().catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : "Map unavailable. Your saved itinerary still works."); });
     return () => { cancelled = true; controller.abort(); document.removeEventListener("keydown", dismissPopup); observer?.disconnect(); current?.remove(); map.current = null; };
-  }, [signature, attempt, code, demo]);
+  }, [signature, attempt, code, demo, hidePreview, scheduleClose, showPreview]);
 
   return (
     <section className="route-map-panel" aria-label="Route map">
@@ -174,7 +186,16 @@ export default function RouteMap({ stops, code, demo }: { stops: Stop[]; code: s
           const mode = MODES.find((option) => option.id === stop.modeToNext);
           const next = stops[index + 1];
           const place = stopPlace(code, stop, demo);
-          return <div key={stop.id} className={`map-stop-row${selected === stop.id ? " selected" : ""}`}>
+          return <div
+            key={stop.id}
+            className={`map-stop-row${selected === stop.id ? " selected" : ""}`}
+            onPointerEnter={(event) => {
+              if (event.pointerType !== "touch") showPreview(stop, index, stops.length, event.currentTarget, matches[stop.id]);
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType !== "touch") scheduleClose();
+            }}
+          >
             <button type="button" className="map-stop-focus" aria-pressed={selected === stop.id} onClick={() => { setSelected(stop.id); if (position && map.current) { map.current.setView([position.lat, position.lng], 12); markers.current.get(stop.id)?.openPopup(); } }}>
               <span className="map-stop-number">{index + 1}</span>{place.src ? <PhotoImage src={place.src} alt={place.alt} className="map-place-thumbnail" /> : null}<span><strong>{stop.name}</strong><small>{index === 0 ? "Start" : index === stops.length - 1 ? "Destination" : "Stop"}{!position && located.length ? " · location not found" : ""}</small>{matches[stop.id] ? <small>{matches[stop.id]}</small> : null}{place.description ? <small>{place.description}</small> : null}</span>
             </button>
@@ -184,6 +205,12 @@ export default function RouteMap({ stops, code, demo }: { stops: Stop[]; code: s
         })}
       </div>
       <p className="tiny muted">Paths by <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener noreferrer">OSRM / FOSSGIS</a> · Place search by {process.env.NEXT_PUBLIC_MAP_SEARCH_URL && !process.env.NEXT_PUBLIC_MAP_SEARCH_URL.includes("open-meteo.com") ? <a href="https://photon.komoot.io/" target="_blank" rel="noopener noreferrer">Photon</a> : <><a href="https://open-meteo.com/en/docs/geocoding-api" target="_blank" rel="noopener noreferrer">Open-Meteo</a> / <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a></>} · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">Report a map issue</a></p>
+      <PlacePreviewCard
+        target={previewTarget}
+        place={previewTarget ? stopPlace(code, previewTarget.stop, demo) : undefined}
+        onKeepOpen={keepPreviewOpen}
+        onClose={scheduleClose}
+      />
     </section>
   );
 }

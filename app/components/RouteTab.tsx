@@ -4,9 +4,11 @@ import PhotoField, { PhotoImage } from "./PhotoField";
 import { photoUrl, stopPlace } from "@/lib/photo-url";
 
 import dynamic from "next/dynamic";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MODES, type Mode, type Stop } from "@/lib/types";
 import Icon from "./icons";
+import { usePlacePreview } from "./usePlacePreview";
+import PlacePreviewCard from "./PlacePreviewCard";
 import { Field, Sheet } from "./ui";
 import type { TabProps } from "./types";
 
@@ -48,10 +50,13 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
   const [modeStop, setModeStop] = useState<Stop | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
-
   const closed = data.trip.status === "closed";
   const stops = data.stops;
   const editedPlace = editing ? stopPlace(data.trip.code, editing, data.trip.isDemo) : null;
+  const { previewTarget, showPreview, scheduleClose, keepPreviewOpen, hidePreview } = usePlacePreview();
+  useEffect(() => {
+    if (editing || adding || modeStop || view !== "itinerary") hidePreview();
+  }, [editing, adding, modeStop, view, hidePreview]);
 
   // How far through the trip the group is, drawn as a gradient fill on the rail.
   const progress = useMemo(() => {
@@ -126,6 +131,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
               const stay = stayLabel(stop);
               const place = stopPlace(data.trip.code, stop, data.trip.isDemo);
               const canOpen = !closed || Boolean(place.src);
+              const meta = [times, stay].filter(Boolean).join(" · ") || undefined;
 
               return (
                 <div key={stop.id}>
@@ -134,13 +140,21 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
                     role={canOpen ? "button" : undefined}
                     tabIndex={canOpen ? 0 : undefined}
                     aria-label={canOpen ? `${closed ? "View" : "Edit"} ${stop.name}` : undefined}
+                    onPointerEnter={(event) => {
+                      if (event.pointerType !== "touch") showPreview(stop, index, stops.length, event.currentTarget, meta);
+                    }}
+                    onPointerLeave={(event) => {
+                      if (event.pointerType !== "touch") scheduleClose();
+                    }}
                     onClick={() => {
+                      hidePreview();
                       if (canOpen) setEditing(stop);
                     }}
                     onKeyDown={(event) => {
                       if (!canOpen) return;
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
+                        hidePreview();
                         setEditing(stop);
                       }
                     }}
@@ -253,6 +267,13 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
           onToast={onToast}
         />
       ) : null}
+
+      <PlacePreviewCard
+        target={previewTarget}
+        place={previewTarget ? stopPlace(data.trip.code, previewTarget.stop, data.trip.isDemo) : undefined}
+        onKeepOpen={keepPreviewOpen}
+        onClose={scheduleClose}
+      />
     </div>
   );
 }
