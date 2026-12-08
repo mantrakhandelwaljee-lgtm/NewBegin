@@ -20,9 +20,13 @@ export type { ExpenseLedgerRow, Ledger, PersonLedger, Transfer };
  */
 
 /** Membership is an interval: both ends inclusive, so a Day-4 joiner pays for Day 4. */
-export function activeOn(member: Member, day: Day): boolean {
+export function activeOn(member: Member, day: Day, occurredAt?: string | null): boolean {
   if (member.joinedDay > day) return false;
   if (member.leftDay !== null && day > member.leftDay) return false;
+  // The creator is a participant from the trip's start, even if they entered
+  // a historical trip later. Date-only expenses keep the inclusive-day rule.
+  if (occurredAt && member.role !== "admin" && member.joinedDay === day &&
+      Date.parse(occurredAt) < Date.parse(member.joinedAt)) return false;
   return true;
 }
 
@@ -89,7 +93,7 @@ export function resolveParticipants(
 
   const chosen = new Map<string, Member>();
   for (const member of members) {
-    if (activeOn(member, expense.occurredOn)) chosen.set(member.id, member);
+    if (activeOn(member, expense.occurredOn, expense.occurredAt)) chosen.set(member.id, member);
   }
   for (const member of members) {
     if (includes.has(member.id)) chosen.set(member.id, member);

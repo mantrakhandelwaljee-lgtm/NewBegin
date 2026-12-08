@@ -1,6 +1,12 @@
 # Spec checklist
 
-Requirements mapping for this adaptation. The public deployment at https://tripsplit-ochre.vercel.app passed 29/29 HTTP checks, alongside hosted PostgreSQL integration checks. Upstream authorship and deployment claims do not apply to this version.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7a04e2e6527716cd7f27d63a6b11628ba1733730f1c86cc8496f26f4965ef1f7 -->
+
+This checklist maps the core requirements to implementation and earlier verification. For current participation rules, migration steps, evaluation flow and deployment caveats, see [the evaluation walkthrough](EVALUATION.md). Prior production checks do not establish that the current branch is deployed.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Legend: `test:` a unit/service test, `live:` an HTTP check in `npm run verify:live`.
 

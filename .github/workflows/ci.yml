@@ -13,3 +13,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - name: Two-user browser checks
+        run: |
+          npm run dev > /tmp/tripsplit-next.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl --silent --fail http://localhost:3000 > /dev/null; then break; fi
+            sleep 1
+          done
+          npm run verify:browser

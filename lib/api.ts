@@ -58,3 +58,10 @@ export async function readJson<T>(req: NextRequest): Promise<T> {
     throw new ApiError(400, "Invalid request body");
   }
 }
+
+/** A client must edit the version it actually read, not silently overwrite it. */
+export function requireVersion(version: unknown): asserts version is number {
+  if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) {
+    throw new ApiError(400, "A valid version is required. Refresh and try again.");
+  }
+}

@@ -11,7 +11,13 @@ A multi-stop group trip planner with participation-aware expenses, live balances
 - Create trips, invite by code/link/QR, join midway and rejoin using name + PIN.
 - Multi-stop itinerary with middle insertion, reordering, arrival/departure, stay duration, notes and six travel modes.
 - Equal, exact and weighted splits; selected participants; prepaid fixed bookings.
-- Participation windows exclude late joiners and early leavers by default. Only an admin can explicitly include someone outside their window. Leave day is inclusive.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8484420e202b10140d197450318cad577b900669a02d211892a3bed0ca8a51dd -->
+
+- Participation uses the recorded join instant when an expense has a time; an admin can override eligibility. Date-only expenses and last days use inclusive calendar days.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - Per-person paid/consumed/net balances, category charts, daily spending and simplified settlements.
 - UPI handoff, activity, trip settings, close/reopen, CSV export, isolated demo, light/dark themes and PWA support.
 - Multi-user polling every 2.5 seconds while visible. The core needs no Maps or LLM API.
@@ -67,7 +73,13 @@ npm audit
 
 The tests include the nine brief edge cases, a Postgres schema/RLS test using PGlite, and an independent subset-partition oracle checking the minimum settlement count for 200 deterministic groups. Local HTTP checks cover create/join, route editing, all modes, split validation, stale writes, closure and PIN lockout. **Verified on 8 December 2026:** 74 tests, TypeScript, production build, hosted PostgreSQL concurrency/persistence/role checks and **29/29 HTTP checks against https://tripsplit-ochre.vercel.app** passed. Live browser checks confirmed demo creation, refresh persistence, the ₹12,600 settlement, QR invite and a 390px layout without horizontal overflow. Supabase security, performance and health checks report no warning/critical findings. Real-phone UPI handoff remains a manual check.
 
-[Requirements and evidence](docs/SPEC-CHECKLIST.md) · [Architecture and limits](docs/ARCHITECTURE.md)
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7d124c1083a6ca29906f8ad7573562302073c643a70cce25ef0e7877d9000719 -->
+
+[Evaluation walkthrough](docs/EVALUATION.md) · [Requirements and evidence](docs/SPEC-CHECKLIST.md) · [Architecture and limits](docs/ARCHITECTURE.md)
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Screenshots
 
@@ -81,6 +93,12 @@ The route/expense/desktop screenshots below were captured locally. This addition
 
 ## Limits
 
-A browser guest session plus a four-digit PIN is convenient trip access, not high-assurance account authentication. Keep invite codes private. PIN attempts are rate-limited per member; shared-device logout clears the browser session. Losing the server secret invalidates sessions and sealed PIN recovery. Settlement entries are recommendations, not confirmation that a real payment occurred. UPI handoff is INR-only. One base currency per trip; no FX conversion. Synchronization uses polling, not websocket realtime. Dates use inclusive calendar days rather than intraday expense eligibility.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:00a34e205ef76f55d0b49ef37572979227f0c5bdf08c162de9db1898577fa125 -->
+
+Guest access uses a four-digit PIN and a signed browser session; it is not high-assurance authentication. Keep invite codes private. Logout clears the browser cookie but does not revoke a copied token. Settlement transfers are recommendations, not recorded payments; UPI handoff supports INR only. Trips use one currency and polling for updates. Expenses with a time use the join instant; date-only expenses and departures use inclusive calendar days.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Upstream feature descriptions and screenshots are retained separately in [the upstream README](docs/UPSTREAM-README.md); its authorship, event, test-count and deployment statements describe that source version, not this adaptation.

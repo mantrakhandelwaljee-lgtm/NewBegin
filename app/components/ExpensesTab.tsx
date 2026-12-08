@@ -177,13 +177,14 @@ function ExpenseSheet({
   onSaved: () => Promise<void>;
   onToast: (message: string | null) => void;
 }) {
-  const members = [...data.members].sort(bySeniority);
+  const members = useMemo(() => [...data.members].sort(bySeniority), [data.members]);
   const isAdmin = data.me?.role === "admin" || data.me?.id === data.trip.adminMemberId;
   const currency = data.trip.currency;
   const [amount, setAmount] = useState(expense ? (expense.totalPaise / 100).toFixed(2).replace(/\.00$/, "") : "");
   const [title, setTitle] = useState(expense?.title ?? "");
   const [category, setCategory] = useState<Category>(expense?.category ?? "food");
   const [occurredOn, setOccurredOn] = useState(expense?.occurredOn ?? defaultDate(data));
+  const [occurredTime, setOccurredTime] = useState("");
   const [paidBy, setPaidBy] = useState(expense?.paidByMemberId ?? data.me?.id ?? members[0]?.id ?? "");
   const [splitMode, setSplitMode] = useState<SplitMode>(expense?.splitMode ?? "equal");
   const [isFixed, setIsFixed] = useState(expense?.isFixed ?? false);
@@ -191,9 +192,21 @@ function ExpenseSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const instant = expense?.occurredAt ? new Date(expense.occurredAt) : !expense && occurredOn === data.serverToday ? new Date() : null;
+    if (!instant || !Number.isFinite(instant.getTime())) return;
+    const localDay = `${instant.getFullYear()}-${String(instant.getMonth() + 1).padStart(2, "0")}-${String(instant.getDate()).padStart(2, "0")}`;
+    setOccurredTime(`${localDay}T${String(instant.getHours()).padStart(2, "0")}:${String(instant.getMinutes()).padStart(2, "0")}:${String(instant.getSeconds()).padStart(2, "0")}.${String(instant.getMilliseconds()).padStart(3, "0")}`);
+  // Initialize only when the sheet opens.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const timeValue = occurredTime ? new Date(occurredTime) : null;
+  const occurredAt = timeValue && Number.isFinite(timeValue.getTime()) ? timeValue.toISOString() : null;
+
   const activeIds = useMemo(
-    () => members.filter((member) => activeOn(member, occurredOn)).map((member) => member.id),
-    [members, occurredOn],
+    () => members.filter((member) => activeOn(member, occurredOn, occurredAt)).map((member) => member.id),
+    [members, occurredOn, occurredAt],
   );
 
   const initialSelected = useMemo(() => {
@@ -213,10 +226,17 @@ function ExpenseSheet({
         if (row.role === "include") map[row.memberId] = row.weight;
       }
     } else {
-      for (const member of members) map[member.id] = activeOn(member, occurredOn) ? 1 : 0;
+      for (const member of members) map[member.id] = activeOn(member, occurredOn, occurredAt) ? 1 : 0;
     }
     return map;
   });
+
+  useEffect(() => {
+    if (manualAudience) return;
+    const eligible = members.filter((member) => activeOn(member, occurredOn, occurredAt));
+    setSelected(new Set(eligible.map((member) => member.id)));
+    setWeights(Object.fromEntries(members.map((member) => [member.id, activeOn(member, occurredOn, occurredAt) ? 1 : 0])));
+  }, [members, occurredOn, occurredAt, manualAudience]);
 
   const bumpWeight = (memberId: string, delta: number) => {
     setManualAudience(true);
@@ -295,6 +315,7 @@ function ExpenseSheet({
       category,
       amount,
       occurredOn,
+      occurredAt,
       paidByMemberId: paidBy,
       splitMode,
       audience,
@@ -359,7 +380,7 @@ function ExpenseSheet({
         </Field>
 
         <div className="row" style={{ gap: 10 }}>
-          <Field label="Date" htmlFor="expense-date" hint="Charges follow this day, not the clock.">
+          <Field label="Date" htmlFor="expense-date" hint="The calendar day in the trip timezone.">
             <input
               id="expense-date"
               className="input"
@@ -368,11 +389,7 @@ function ExpenseSheet({
               onInput={(event) => {
                 const day = event.currentTarget.value;
                 setOccurredOn(day);
-                if (!manualAudience) {
-                  const eligible = members.filter((member) => activeOn(member, day));
-                  setSelected(new Set(eligible.map((member) => member.id)));
-                  setWeights(Object.fromEntries(members.map((member) => [member.id, activeOn(member, day) ? 1 : 0])));
-                }
+                setOccurredTime("");
               }}
               required
             />
@@ -389,6 +406,10 @@ function ExpenseSheet({
             </button>
           </Field>
         </div>
+
+        <Field label="Date and time (optional)" htmlFor="expense-time" hint="Uses your device's time zone. Clear it to split by calendar day.">
+          <input id="expense-time" className="input" type="datetime-local" step="0.001" value={occurredTime} onChange={(event) => setOccurredTime(event.target.value)} />
+        </Field>
 
         <Field label="Who paid?">
           <div className="chips">
@@ -439,11 +460,11 @@ function ExpenseSheet({
         {splitMode === "equal" ? (
           <Field
             label="Split between"
-            hint="People who were on the trip that day are pre-selected. Anyone who joined later needs the admin."
+            hint="Eligible travellers are pre-selected. An admin can include someone outside their participation window."
           >
             <div className="chips">
               {members.map((member) => {
-                const active = activeOn(member, occurredOn);
+                const active = activeOn(member, occurredOn, occurredAt);
                 const isSelected = selected.has(member.id);
                 return (
                   <button
@@ -494,7 +515,7 @@ function ExpenseSheet({
                     placeholder="0"
                     value={exact[member.id] ?? ""}
                     aria-label={`Exact amount for ${member.name}`}
-                    disabled={!isAdmin && !activeOn(member, occurredOn)}
+                    disabled={!isAdmin && !activeOn(member, occurredOn, occurredAt)}
                     onChange={(event) => setExact((current) => ({ ...current, [member.id]: event.target.value }))}
                   />
                 </div>
@@ -506,7 +527,7 @@ function ExpenseSheet({
                 className="btn btn-sm"
                 onClick={() => {
                   if (!totalPaise) return;
-                  const ids = members.filter((member) => activeOn(member, occurredOn)).map((member) => member.id);
+                  const ids = members.filter((member) => activeOn(member, occurredOn, occurredAt)).map((member) => member.id);
                   const parts = splitEqual(totalPaise, ids.length);
                   const next: Record<string, string> = {};
                   ids.forEach((id, index) => {
@@ -539,7 +560,7 @@ function ExpenseSheet({
                         type="button"
                         className="btn btn-icon btn-ghost"
                         aria-label={`Less share for ${member.name}`}
-                        disabled={weight <= 0 || (!isAdmin && !activeOn(member, occurredOn))}
+                        disabled={weight <= 0 || (!isAdmin && !activeOn(member, occurredOn, occurredAt))}
                         onClick={() => bumpWeight(member.id, -1)}
                       >
                         −
@@ -551,7 +572,7 @@ function ExpenseSheet({
                         type="button"
                         className="btn btn-icon btn-ghost"
                         aria-label={`More share for ${member.name}`}
-                        disabled={!isAdmin && !activeOn(member, occurredOn)}
+                        disabled={!isAdmin && !activeOn(member, occurredOn, occurredAt)}
                         onClick={() => bumpWeight(member.id, 1)}
                       >
                         +
@@ -567,7 +588,7 @@ function ExpenseSheet({
                 className="btn btn-sm"
                 onClick={() => {
                   const next: Record<string, number> = {};
-                  for (const member of members) next[member.id] = activeOn(member, occurredOn) ? 1 : 0;
+                  for (const member of members) next[member.id] = activeOn(member, occurredOn, occurredAt) ? 1 : 0;
                   setManualAudience(false);
                   setWeights(next);
                 }}
@@ -599,7 +620,7 @@ function ExpenseSheet({
               onClick={async () => {
                 if (!window.confirm(`Delete “${expense.title}”?`)) return;
                 setBusy(true);
-                const ok = await mutate(`/expenses/${expense.id}`, { method: "DELETE" });
+                const ok = await mutate(`/expenses/${expense.id}`, { method: "DELETE", body: { version: expense.version } });
                 setBusy(false);
                 if (ok) {
                   onToast("Expense deleted");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Member } from "@/lib/types";
 import { formatPaise } from "@/lib/money";
 import { Money } from "./ui";
@@ -130,6 +130,7 @@ function MemberRow({
   const [showPin, setShowPin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [joinedTime, setJoinedTime] = useState<string | null>(null);
+  const editVersion = useRef(member.version);
   const canEdit = isAdmin || isMe;
 
   // formatted on the client only: the server renders in UTC, the reader is not
@@ -140,11 +141,11 @@ function MemberRow({
     );
   }, [member.joinedAt]);
 
-  const patch = async (body: Record<string, unknown>, message: string) => {
+  const patch = async (body: Record<string, unknown>, message: string, version = member.version) => {
     setBusy(true);
     const ok = await mutate(`/members/${member.id}`, {
       method: "PATCH",
-      body: { ...body, version: member.version },
+      body: { ...body, version },
     });
     setBusy(false);
     if (ok) onToast(message);
@@ -170,7 +171,7 @@ function MemberRow({
                 className="btn btn-sm btn-primary"
                 disabled={busy || !name.trim()}
                 onClick={async () => {
-                  const ok = await patch({ name: name.trim() }, `Renamed to ${name.trim()}`);
+                  const ok = await patch({ name: name.trim() }, `Renamed to ${name.trim()}`, editVersion.current);
                   if (ok) setRenaming(false);
                 }}
               >
@@ -208,7 +209,7 @@ function MemberRow({
               className="btn btn-icon btn-ghost"
               aria-label={`Rename ${member.name}`}
               disabled={busy}
-              onClick={() => setRenaming(true)}
+              onClick={() => { editVersion.current = member.version; setName(member.name); setRenaming(true); }}
             >
               <Icon name="pencil" size={14} />
             </button>
@@ -220,7 +221,7 @@ function MemberRow({
               onClick={async () => {
                 if (!window.confirm(`Remove ${member.name} from this trip?`)) return;
                 setBusy(true);
-                const ok = await mutate(`/members/${member.id}`, { method: "DELETE" });
+                const ok = await mutate(`/members/${member.id}`, { method: "DELETE", body: { version: member.version } });
                 setBusy(false);
                 onToast(ok ? `${member.name} removed` : null);
               }}
@@ -243,13 +244,14 @@ function MemberRow({
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
+              onFocus={() => { editVersion.current = member.version; setUpiId(member.upiId ?? ""); }}
               onChange={(event) => setUpiId(event.target.value)}
               onBlur={async () => {
                 const next = upiId.trim().toLowerCase();
                 if (next === (member.upiId ?? "")) return;
                 const ok = await patch(
                   { upiId: next || null },
-                  next ? `${member.name} can now be paid by UPI` : `${member.name}'s UPI ID removed`,
+                  next ? `${member.name} can now be paid by UPI` : `${member.name}'s UPI ID removed`, editVersion.current,
                 );
                 if (!ok) setUpiId(member.upiId ?? "");
               }}
@@ -264,12 +266,13 @@ function MemberRow({
                 type="date"
                 value={leftDay}
                 aria-label={`Last day for ${member.name}`}
+                onFocus={() => { editVersion.current = member.version; setLeftDay(member.leftDay ?? ""); }}
                 onChange={(event) => setLeftDay(event.target.value)}
                 onBlur={async () => {
                   if ((leftDay || "") === (member.leftDay ?? "")) return;
                   const ok = await patch(
                     { leftDay: leftDay || null },
-                    leftDay ? `${member.name}'s last day is ${leftDay}` : `${member.name} is on the whole trip`,
+                    leftDay ? `${member.name}'s last day is ${leftDay}` : `${member.name} is on the whole trip`, editVersion.current,
                   );
                   if (!ok) setLeftDay(member.leftDay ?? "");
                 }}

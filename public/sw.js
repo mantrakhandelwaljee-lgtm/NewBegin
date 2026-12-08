@@ -1,5 +1,5 @@
 // TripSplit service worker: the shell is cached, money never is.
-const CACHE = "tripsplit-shell-v1";
+const CACHE = "tripsplit-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png", "/fonts/manrope.woff2", "/fonts/fraunces.woff2"];
 
 self.addEventListener("install", (event) => {
@@ -40,16 +40,12 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (url.pathname.startsWith("/_next/static") || url.pathname.startsWith("/fonts/") || url.pathname.startsWith("/icon-")) {
-    event.respondWith(
-      caches.match(request).then(
-        (hit) =>
-          hit ||
-          fetch(request).then((response) => {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy));
-            return response;
-          }),
-      ),
-    );
+    event.respondWith(fetch(request).then((response) => {
+      if (response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE).then((cache) => cache.put(request, copy));
+      }
+      return response;
+    }).catch(() => caches.match(request)));
   }
 });

@@ -411,7 +411,7 @@ function StopSheet({
               onClick={async () => {
                 if (!window.confirm(`Remove ${stop.name} from the route?`)) return;
                 setBusy(true);
-                const ok = await mutate(`/stops/${stop.id}`, { method: "DELETE" });
+                const ok = await mutate(`/stops/${stop.id}`, { method: "DELETE", body: { version: stop.version } });
                 setBusy(false);
                 if (ok) await onDeleted();
               }}

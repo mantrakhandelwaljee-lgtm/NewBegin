@@ -226,6 +226,11 @@ async function main() {
     participantIds: [],
     version: todayBill.data.expense.version,
   });
+  const unversioned = await riya.call(`/api/trips/${code}/expenses/${todayBill.data.expense.id}`, "PATCH", {
+    title: "Unversioned edit", category: "transport", amount: "100", occurredOn: day(0),
+    paidByMemberId: ids.Verifier, splitMode: "equal", audience: "auto", participantIds: [],
+  });
+  check("5.7", "unversioned edits are rejected", unversioned.status === 400);
   const stale = await riya.call(`/api/trips/${code}/expenses/${todayBill.data.expense.id}`, "PATCH", {
     title: "Riya's version",
     category: "transport",

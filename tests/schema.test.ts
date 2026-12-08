@@ -14,6 +14,11 @@ it("the real Postgres schema accepts weighted splits, reruns safely, and denies 
     await db.query("insert into trips(id, code, name, origin, destination, start_day, end_day, admin_member_id) values($1,'ABCDEF','Test','Delhi','Goa','2026-12-01','2026-12-10',$2)", [trip, person]);
     await db.query("insert into trip_members(id, trip_id, name, joined_day) values($1,$2,'Aman','2026-12-01')", [person, trip]);
     await db.query("insert into expenses(id,trip_id,title,category,total_paise,occurred_on,paid_by_member_id,split_mode) values($1,$2,'Hotel','stay',101,'2026-12-01',$3,'shares')", [bill, trip, person]);
+    const legacy = await db.query<{ occurred_at: string | null }>("select occurred_at from expenses where id=$1", [bill]);
+    assert.equal(legacy.rows[0].occurred_at, null);
+    await db.query("update expenses set occurred_at = $1 where id = $2", ["2026-12-01T06:30:00Z", bill]);
+    const timed = await db.query<{ occurred_at: Date }>("select occurred_at from expenses where id=$1", [bill]);
+    assert.equal(new Date(timed.rows[0].occurred_at).toISOString(), "2026-12-01T06:30:00.000Z");
     await db.query("insert into expense_participants(id,expense_id,member_id,weight) values('00000000-0000-4000-8000-000000000004',$1,$2,2)", [bill, person]);
     const flags = await db.query<{ relrowsecurity: boolean }>("select relrowsecurity from pg_class where relname in ('trips','trip_members','stops','expenses','expense_participants','activity') and relnamespace='public'::regnamespace");
     assert.equal(flags.rows.length, 6);

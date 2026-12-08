@@ -116,6 +116,7 @@ function TripSettings({
   const [name, setName] = useState(data.trip.name);
   const [startDay, setStartDay] = useState(data.trip.startDay);
   const [endDay, setEndDay] = useState(data.trip.endDay);
+  const [version] = useState(data.trip.version);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -129,7 +130,7 @@ function TripSettings({
           setError(null);
           const ok = await mutate("", {
             method: "PATCH",
-            body: { name, startDay, endDay, version: data.trip.version },
+            body: { name, startDay, endDay, version },
           });
           setBusy(false);
           if (ok) onSaved();
