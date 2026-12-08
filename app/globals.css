@@ -3027,3 +3027,37 @@ h3 {
     margin-left: auto;
   }
 }
+
+/* The route map borrows the existing journal surfaces, chips and type roles. */
+.route-view-switch { margin: 0 0 20px; }
+.route-map-panel { display: grid; gap: 12px; min-width: 0; }
+.route-map-canvas { height: 390px; width: 100%; border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--line); }
+.route-map-canvas[hidden] { display: none; }
+.map-message { min-height: 200px; padding: 24px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 16px; background: var(--surface-2); border-radius: var(--radius-md); }
+.route-flag { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 38px; height: 30px; padding: 0 12px 0 8px; border-radius: 3px 3px 3px 0; background: linear-gradient(110deg, #c2410c, #b5179e); color: white; border-left: 3px solid #272321; font: 800 14px var(--font-ui); font-variant-numeric: tabular-nums; box-shadow: 0 2px 5px #0003; }
+.route-flag::before { content: ""; position: absolute; left: -3px; bottom: -15px; height: 15px; border-left: 3px solid #272321; }
+.route-flag::after { content: ""; position: absolute; right: 0; top: 8px; border-right: 6px solid white; border-top: 7px solid transparent; border-bottom: 7px solid transparent; }
+.route-flag-finish { background: repeating-linear-gradient(45deg, #272321 0 6px, #555 6px 12px); }
+.map-stop-list { display: grid; gap: 4px; }
+.map-stop-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; border-radius: var(--radius-sm); padding: 6px; min-width: 0; }
+.map-stop-row.selected { background: var(--accent-soft); }
+.map-stop-focus { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; color: inherit; border: 0; text-align: left; cursor: pointer; padding: 5px 0; min-height: 44px; }
+.map-stop-focus strong { display: block; overflow-wrap: anywhere; font-size: 14px; }
+.map-stop-focus small { display: block; font-size: 12px; color: var(--muted); }
+.map-stop-number { display: grid; place-items: center; min-width: 28px; height: 28px; border: 1px solid var(--line-strong); border-radius: 50%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.map-leg-detail { flex-basis: 100%; padding-left: 38px; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .route-map-canvas { height: 310px; } }
+.route-map-canvas { z-index: 0; isolation: isolate; }
+.route-map-canvas .leaflet-tile { max-width: none; max-height: none; }
+.route-map-marker { background: transparent; border: 0; }
+.route-map-canvas .leaflet-control-attribution { font: 11px/1.5 var(--font-ui); padding: 2px 5px; background: #fffffff2; color: #272321; }
+.route-map-canvas .leaflet-control-attribution a { color: #0b6370; }
+.route-map-canvas .leaflet-popup-content { font: 13px/1.5 var(--font-ui); color: #272321; }
+.map-toolbar { flex-wrap: wrap; gap: 10px; }
+.map-toolbar > p { flex: 1 1 180px; }
+.map-notice { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+
+/* Adjacent city flags alternate sides of their pole so nearby stops stay legible. */
+.route-flag-left { transform: translateX(calc(-100% + 3px)); border-left: 0; border-right: 3px solid #272321; border-radius: 3px 3px 0 3px; padding: 0 8px 0 12px; }
+.route-flag-left::before { left: auto; right: -3px; }
+.route-flag-left::after { right: auto; left: 0; border-right: 0; border-left: 6px solid white; }

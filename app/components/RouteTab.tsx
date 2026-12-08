@@ -1,10 +1,13 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { MODES, type Mode, type Stop } from "@/lib/types";
 import Icon from "./icons";
 import { Field, Sheet } from "./ui";
 import type { TabProps } from "./types";
+
+const RouteMap = dynamic(() => import("./RouteMap"), { ssr: false, loading: () => <p className="tiny muted" role="status">Preparing the route map…</p> });
 
 function modeOf(stop: Stop): Mode {
   return stop.modeToNext ?? "car";
@@ -37,6 +40,7 @@ function stayLabel(stop: Stop): string {
 }
 
 export default function RouteTab({ data, mutate, onToast }: TabProps) {
+  const [view, setView] = useState<"itinerary" | "map">("itinerary");
   const [editing, setEditing] = useState<Stop | null>(null);
   const [modeStop, setModeStop] = useState<Stop | null>(null);
   const [adding, setAdding] = useState(false);
@@ -57,11 +61,12 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
   async function move(index: number, delta: number) {
     const next = [...stops];
     const target = index + delta;
-    if (target < 0 || target >= next.length) return;
+    if (index < 0 || target < 0 || target >= next.length) return false;
     [next[index], next[target]] = [next[target], next[index]];
     setBusy(true);
-    await mutate("/stops", { method: "PUT", body: { order: next.map((stop) => stop.id), versions: Object.fromEntries(stops.map((stop) => [stop.id, stop.version])) } });
+    const ok = await mutate("/stops", { method: "PUT", body: { order: next.map((stop) => stop.id), versions: Object.fromEntries(stops.map((stop) => [stop.id, stop.version])) } });
     setBusy(false);
+    return ok;
   }
 
   async function setMode(stop: Stop, mode: Mode) {
@@ -85,7 +90,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
             <p className="eyebrow">Itinerary</p>
             <h2 style={{ marginTop: 6 }}>The route</h2>
             <p className="tiny muted">
-              {stops.length} stops · {stops.filter((stop) => stop.modeToNext).length} journeys · {Math.round(progress)}%
+              {stops.length} stops · {Math.max(stops.length - 1, 0)} {stops.length === 2 ? "journey" : "journeys"} · {Math.round(progress)}%
               elapsed
             </p>
           </div>
@@ -97,7 +102,11 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
           ) : null}
         </div>
 
-        {stops.length === 0 ? (
+        <div className="chips route-view-switch" role="group" aria-label="Route view">
+          <button type="button" className="chip" aria-pressed={view === "itinerary"} onClick={() => setView("itinerary")}><Icon name="route" size={15} />Itinerary</button>
+          <button type="button" className="chip" aria-pressed={view === "map"} onClick={() => setView("map")}><Icon name="pin" size={15} />Map view</button>
+        </div>
+        {view === "map" ? <RouteMap stops={stops} /> : stops.length === 0 ? (
           <p className="muted small">No stops yet. Add the first one.</p>
         ) : (
           <div className="route-line stagger">
@@ -196,9 +205,9 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
           index={stops.findIndex((row) => row.id === editing.id)}
           onMove={async (delta) => {
             const index = stops.findIndex((row) => row.id === editing.id);
-            setEditing(null);
-            await move(index, delta);
-            onToast("Stop moved");
+            const ok = await move(index, delta);
+            if (ok) { setEditing(null); onToast("Stop moved"); }
+            return ok;
           }}
           onClose={() => setEditing(null)}
           onSaved={async () => {
@@ -246,13 +255,14 @@ function StopSheet({
   stop: Stop | null;
   stops: Stop[];
   index?: number;
-  onMove?: (delta: number) => void | Promise<void>;
+  onMove?: (delta: number) => Promise<boolean>;
   onClose: () => void;
   onSaved: () => Promise<void>;
   onDeleted: () => Promise<void>;
   mutate: TabProps["mutate"];
   onToast: (message: string | null) => void;
 }) {
+  const destination = Boolean(stop && stops.at(-1)?.id === stop.id);
   const [name, setName] = useState(stop?.name ?? "");
   const [mode, setMode] = useState<Mode>(stop?.modeToNext ?? "car");
   const [arriveOn, setArriveOn] = useState(stop?.arriveOn ?? "");
@@ -275,7 +285,7 @@ function StopSheet({
                 method: "PATCH",
                 body: {
                   name,
-                  modeToNext: mode,
+                  modeToNext: destination ? null : mode,
                   arriveOn: arriveOn || null,
                   departOn: departOn || null,
                   note,
@@ -325,7 +335,7 @@ function StopSheet({
           </Field>
         ) : null}
 
-        <Field label="Travel mode onwards">
+        {destination ? <p className="tiny muted">This is the destination, so there is no onward journey.</p> : <Field label="Travel mode onwards">
           <div className="chips">
             {MODES.map((option) => (
               <button
@@ -340,7 +350,7 @@ function StopSheet({
               </button>
             ))}
           </div>
-        </Field>
+        </Field>}
 
         <div className="row" style={{ gap: 10 }}>
           <Field label="Arrive" htmlFor="arrive-on">
@@ -349,7 +359,7 @@ function StopSheet({
               className="input"
               type="datetime-local"
               value={arriveOn}
-              onChange={(event) => setArriveOn(event.target.value)}
+              onInput={(event) => setArriveOn(event.currentTarget.value)}
             />
           </Field>
           <Field label="Depart" htmlFor="depart-on">
@@ -358,7 +368,7 @@ function StopSheet({
               className="input"
               type="datetime-local"
               value={departOn}
-              onChange={(event) => setDepartOn(event.target.value)}
+              onInput={(event) => setDepartOn(event.currentTarget.value)}
             />
           </Field>
         </div>
@@ -385,7 +395,12 @@ function StopSheet({
               type="button"
               className="btn btn-sm"
               disabled={busy || index === 0}
-              onClick={() => onMove(-1)}
+              onClick={async () => {
+                setBusy(true); setError(null);
+                const ok = await onMove(-1);
+                setBusy(false);
+                if (!ok) setError("The stop did not move. Check your connection or retry with the refreshed route.");
+              }}
             >
               <Icon name="up" size={14} />
               Move up
@@ -394,7 +409,12 @@ function StopSheet({
               type="button"
               className="btn btn-sm"
               disabled={busy || index === stops.length - 1}
-              onClick={() => onMove(1)}
+              onClick={async () => {
+                setBusy(true); setError(null);
+                const ok = await onMove(1);
+                setBusy(false);
+                if (!ok) setError("The stop did not move. Check your connection or retry with the refreshed route.");
+              }}
             >
               <Icon name="down" size={14} />
               Move down

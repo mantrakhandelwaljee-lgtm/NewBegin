@@ -38,9 +38,10 @@ export function decodeSession(token: string | undefined | null): { key: string }
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { key?: unknown; at?: unknown };
+    const now = Date.now();
     if (typeof parsed.key !== "string" || !parsed.key || typeof parsed.at !== "number" ||
-        !Number.isSafeInteger(parsed.at) || parsed.at > Date.now() ||
-        Date.now() - parsed.at >= SESSION_MAX_AGE_SECONDS * 1000) return null;
+        !Number.isSafeInteger(parsed.at) || parsed.at < 0 || parsed.at > now + 30_000 ||
+        now - parsed.at >= SESSION_MAX_AGE_SECONDS * 1000) return null;
     return { key: parsed.key };
   } catch {
     return null;

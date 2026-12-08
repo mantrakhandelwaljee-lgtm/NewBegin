@@ -18,6 +18,8 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
+  // Development chunks reuse URLs, unlike production content-hashed assets.
+  if (["localhost", "127.0.0.1", "[::1]"].includes(self.location.hostname)) return;
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
@@ -40,12 +42,12 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (url.pathname.startsWith("/_next/static") || url.pathname.startsWith("/fonts/") || url.pathname.startsWith("/icon-")) {
-    event.respondWith(fetch(request).then((response) => {
+    event.respondWith(caches.match(request).then((hit) => hit || fetch(request).then((response) => {
       if (response.ok) {
         const copy = response.clone();
         caches.open(CACHE).then((cache) => cache.put(request, copy));
       }
       return response;
-    }).catch(() => caches.match(request)));
+    })));
   }
 });

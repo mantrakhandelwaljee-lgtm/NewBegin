@@ -47,6 +47,7 @@ export default function TripView({ code }: { code: string }) {
   const [switchName, setSwitchName] = useState("");
   const [switchPin, setSwitchPin] = useState("");
   const [switching, setSwitching] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [joinName, setJoinName] = useState("");
   const [joinPin, setJoinPin] = useState("");
   const [joining, setJoining] = useState(false);
@@ -84,6 +85,7 @@ export default function TripView({ code }: { code: string }) {
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      stopped = true;
       requestNumber.current++;
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
@@ -527,12 +529,19 @@ export default function TripView({ code }: { code: string }) {
             <button
               type="button"
               className="btn btn-block"
+              disabled={loggingOut}
               onClick={async () => {
-                await fetch("/api/session", { method: "DELETE" });
-                window.location.href = "/";
+                setLoggingOut(true);
+                try {
+                  await api("/api/session", { method: "DELETE" });
+                  window.location.href = "/";
+                } catch (caught) {
+                  setToast(caught instanceof Error ? caught.message : "Could not log out. Try again.");
+                  setLoggingOut(false);
+                }
               }}
             >
-              Log out
+              {loggingOut ? "Logging out…" : "Log out"}
             </button>
             <p className="tiny muted">
               Logging out forgets this browser&apos;s seat. Your name stays on the trip — come back with the same

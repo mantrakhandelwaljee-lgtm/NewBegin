@@ -25,7 +25,7 @@ export default function BalancesTab({ data, mutate, onToast }: TabProps) {
         </p>
         {total === 0 ? (
           <p className="muted small">No expenses yet, so every balance is zero.</p>
-        ) : (
+        ) : null}
           <div className="list">
             {people.map((person, index) => {
               const share = total === 0 ? 0 : Math.round((person.consumedPaise / total) * 100);
@@ -62,7 +62,6 @@ export default function BalancesTab({ data, mutate, onToast }: TabProps) {
               );
             })}
           </div>
-        )}
       </div>
 
       <div className="card">

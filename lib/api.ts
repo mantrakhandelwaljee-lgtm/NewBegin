@@ -50,6 +50,9 @@ export async function route<T>(fn: () => Promise<T>, sessionKey?: string): Promi
 }
 
 export async function readJson<T>(req: NextRequest): Promise<T> {
+  if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get("content-type")?.trim() ?? "")) {
+    throw new ApiError(415, "Send this request as application/json");
+  }
   try {
     const value: unknown = await req.json();
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected an object");

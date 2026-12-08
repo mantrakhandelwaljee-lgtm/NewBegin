@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CATEGORIES } from "@/lib/types";
 import { formatPaise, parsePaise } from "@/lib/money";
+import { spendingWindow } from "@/lib/spending";
 import { toCsv } from "@/lib/csv";
 import { upiLink } from "@/lib/upi";
 import { Confetti, CountUp, Field, Money, Sheet } from "./ui";
@@ -28,7 +29,7 @@ function Bars({
           <span className="bar-track">
             <span
               className={`bar-fill ${alt ? "alt" : ""}`}
-              style={{ width: `${Math.max(3, Math.round((item.paise / max) * 100))}%` }}
+              style={{ width: `${item.paise === 0 ? 0 : Math.max(3, Math.round((item.paise / max) * 100))}%` }}
             />
           </span>
           <span className="money tiny" style={{ textAlign: "right" }}>
@@ -188,6 +189,7 @@ function TripSettings({
 }
 
 export default function SettleTab({ data, mutate, onToast }: TabProps) {
+  const [spendPage, setSpendPage] = useState(0);
   const [payTarget, setPayTarget] = useState<{ memberId: string; paise: number } | null>(null);
   const memberById = new Map(data.members.map((member) => [member.id, member]));
   const [busy, setBusy] = useState(false);
@@ -198,7 +200,8 @@ export default function SettleTab({ data, mutate, onToast }: TabProps) {
   const closed = data.trip.status === "closed";
   const isAdmin = data.me?.role === "admin" || data.me?.id === data.trip.adminMemberId;
 
-  const dayItems = ledger.dayTotals.map((row) => ({
+  const daily = spendingWindow(ledger.dayTotals, data.trip.startDay, data.trip.endDay, spendPage);
+  const dayItems = daily.rows.map((row) => ({
     label: row.day.slice(5),
     paise: row.paise,
   }));
@@ -255,7 +258,7 @@ export default function SettleTab({ data, mutate, onToast }: TabProps) {
           </div>
           {isAdmin ? (
             <div className="row" style={{ gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSettings(true)}>
+            <button type="button" className="btn btn-sm btn-ghost" disabled={closed} onClick={() => setSettings(true)}>
               <Icon name="calendar" size={14} />
               Dates
             </button>
@@ -416,7 +419,15 @@ export default function SettleTab({ data, mutate, onToast }: TabProps) {
       <div className="card">
         <p className="eyebrow">When it went</p>
         <h2 style={{ margin: "6px 0 12px" }}>Day by day</h2>
-        {dayItems.length ? <Bars items={dayItems} alt currency={currency} /> : <p className="muted small">No expenses yet.</p>}
+        {ledger.expenses.length ? <>
+          <p className="tiny muted" style={{ marginBottom: 12 }}>{daily.rows[0]?.day} → {daily.rows.at(-1)?.day} · zero-spend days included</p>
+          <Bars items={dayItems} alt currency={currency} />
+          {daily.pages > 1 ? <div className="row-between" style={{ marginTop: 14 }}>
+            <button type="button" className="btn btn-sm" disabled={daily.page === 0} onClick={() => setSpendPage(daily.page - 1)}>Earlier days</button>
+            <span className="tiny muted">{daily.page + 1} / {daily.pages}</span>
+            <button type="button" className="btn btn-sm" disabled={daily.page + 1 === daily.pages} onClick={() => setSpendPage(daily.page + 1)}>Later days</button>
+          </div> : null}
+        </> : <p className="muted small">No expenses yet.</p>}
       </div>
 
       <Confetti show={celebrate} onDone={() => setCelebrate(false)} />

@@ -14,6 +14,8 @@ it("accepts current signed sessions and rejects expired, future, malformed, or t
   assert.deepEqual(decodeSession(encodeSession("member-key")), { key: "member-key" });
   assert.deepEqual(decodeSession(signed({ key: "member-key", at: now - (SESSION_MAX_AGE_SECONDS - 60) * 1000 })), { key: "member-key" });
   assert.equal(decodeSession(signed({ key: "member-key", at: now - SESSION_MAX_AGE_SECONDS * 1000 })), null);
+  assert.deepEqual(decodeSession(signed({ key: "member-key", at: now + 10_000 })), { key: "member-key" });
+  assert.equal(decodeSession(signed({ key: "member-key", at: -1 })), null);
   assert.equal(decodeSession(signed({ key: "member-key", at: now + 60_000 })), null);
   assert.equal(decodeSession(signed({ key: "member-key" })), null);
   assert.equal(decodeSession(signed({ key: "member-key", at: "now" })), null);

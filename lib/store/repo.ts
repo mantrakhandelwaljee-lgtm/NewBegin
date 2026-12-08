@@ -10,6 +10,8 @@ export interface Repo {
   tripById(id: string): Promise<Trip | null>;
   /** Every trip this guest session is a member of, newest first. */
   tripsBySession(anonKey: string): Promise<Trip[]>;
+  /** Revoke this browser key across every trip, retaining other devices and member history. */
+  revokeSession(anonKey: string): Promise<void>;
   /** Returns false when `expectVersion` no longer matches, which the caller turns into a 409. */
   updateTrip(id: string, patch: Patch<Trip>, expectVersion?: number): Promise<boolean>;
 

@@ -201,7 +201,7 @@ it("rejects a departure that would leave an automatic expense with no participan
   const day = today();
   await service.addExpense(repo, code, "admin-secret", { title: "Tomorrow", amount: "10", category: "food", occurredOn: addDays(day, 1), paidByMemberId: member.id });
   await service.patchMember(repo, code, "admin-secret", member.id, { leftDay: day });
-  await assert.rejects(service.patchMember(repo, code, "admin-secret", riya.id, { leftDay: day }), /no participants/i);
+  await assert.rejects(service.patchMember(repo, code, "admin-secret", riya.id, { leftDay: day }), /nobody to split/i);
   assert.equal((await repo.memberById(riya.id))!.leftDay, null);
   assert.equal(buildLedger(await service.snapshotByCode(repo, code)).totalPaise, 1000);
 });
