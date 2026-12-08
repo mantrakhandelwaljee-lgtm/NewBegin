@@ -87,6 +87,10 @@ The route/expense/desktop screenshots below were captured locally. This addition
 
 ![Desktop dark theme](docs/screenshots/desktop-dark.jpg)
 
+Free map on the public deployment, with numbered stop flags and the finish marker:
+
+![Production free route map](docs/screenshots/production-map.jpg)
+
 ## Free map
 
 Choose **Route → Map view**. Leaflet displays OpenStreetMap tiles with the existing gradient flag styling. Open-Meteo/GeoNames matches city names; the matched region/country appears under every stop so ambiguous results are visible. Use a city and country for a more precise match. This is a city-level overview, not an address/POI search or GPS navigation tool.
