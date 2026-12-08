@@ -6,10 +6,10 @@ import { formatPaise } from "@/lib/money";
 import { Money } from "./ui";
 import Icon from "./icons";
 import { copyText } from "@/lib/clipboard";
-import type { TabProps } from "./types";
+import { isTripAdmin, type TabProps } from "./types";
 
 export default function BalancesTab({ data, mutate, onToast }: TabProps) {
-  const isAdmin = data.me?.role === "admin" || data.me?.id === data.trip.adminMemberId;
+  const isAdmin = isTripAdmin(data);
   const closed = data.trip.status === "closed";
   const people = data.ledger.people;
   const currency = data.trip.currency;
@@ -259,12 +259,12 @@ function MemberRow({
 
           {!closed ? (
             <div className="member-field">
-              <span>Last day</span>
+              <label htmlFor={`last-day-${member.id}`}>Last day</label>
               <input
+                id={`last-day-${member.id}`}
                 className="input"
                 type="date"
                 value={leftDay}
-                aria-label={`Last day for ${member.name}`}
                 onFocus={() => { editVersion.current = member.version; setLeftDay(member.leftDay ?? ""); }}
                 onChange={(event) => setLeftDay(event.target.value)}
                 onBlur={async () => {

@@ -49,17 +49,35 @@ export async function route<T>(fn: () => Promise<T>, sessionKey?: string): Promi
   }
 }
 
+const MAX_JSON_BYTES = 256 * 1024;
+
 export async function readJson<T>(req: NextRequest): Promise<T> {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get("content-type")?.trim() ?? "")) {
     throw new ApiError(415, "Send this request as application/json");
   }
+  const declaredLength = Number(req.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_JSON_BYTES) {
+    throw new ApiError(413, "Request body is too large");
+  }
+  let raw: string;
   try {
-    const value: unknown = await req.json();
-    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected an object");
-    return value as T;
+    raw = await req.text();
   } catch {
     throw new ApiError(400, "Invalid request body");
   }
+  if (Buffer.byteLength(raw, "utf8") > MAX_JSON_BYTES) {
+    throw new ApiError(413, "Request body is too large");
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new ApiError(400, "Invalid request body");
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new ApiError(400, "Invalid request body");
+  }
+  return value as T;
 }
 
 /** A client must edit the version it actually read, not silently overwrite it. */

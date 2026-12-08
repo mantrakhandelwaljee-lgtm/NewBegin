@@ -26,3 +26,8 @@ export function formatPaise(paise: number, currency = "INR"): string {
     return `${currency} ${value.toFixed(whole ? 0 : 2)}`;
   }
 }
+
+/** Formats integer minor units as a plain decimal string suitable for number inputs. */
+export function paiseToInput(paise: number): string {
+  return (paise / 100).toFixed(2).replace(/\.00$/, "");
+}

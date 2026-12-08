@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatPaise } from "@/lib/money";
 import Icon, { type IconName } from "./icons";
@@ -68,16 +68,27 @@ export function Field({
   hint,
   children,
   htmlFor,
+  group = false,
 }: {
   label: string;
   hint?: string;
   children: React.ReactNode;
   htmlFor?: string;
+  group?: boolean;
 }) {
+  const labelId = useId();
   return (
     <div className="col" style={{ gap: 5 }}>
-      <div className="field">
-        {htmlFor ? <label className="label" htmlFor={htmlFor}>{label}</label> : <span className="label">{label}</span>}
+      <div className="field" role={group ? "group" : undefined} aria-labelledby={group ? labelId : undefined}>
+        {htmlFor ? (
+          <label className="label" htmlFor={htmlFor}>
+            {label}
+          </label>
+        ) : (
+          <span className="label" id={group ? labelId : undefined}>
+            {label}
+          </span>
+        )}
         {children}
       </div>
       {hint ? <p className="tiny muted">{hint}</p> : null}
@@ -112,6 +123,7 @@ export function Sheet({
   children: React.ReactNode;
 }) {
   const [mounted, setMounted] = useState(false);
+  const headingId = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; }, [onClose]);
@@ -154,11 +166,11 @@ export function Sheet({
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby={headingId}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="sheet-head">
-          <h2>{title}</h2>
+          <h2 id={headingId}>{title}</h2>
           <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onClose} aria-label="Close">
             <Icon name="close" size={16} />
           </button>

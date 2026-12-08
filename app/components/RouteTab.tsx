@@ -1,14 +1,23 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { MODES, type Mode, type Stop } from "@/lib/types";
 import Icon from "./icons";
-import PlacePreviewCard, { type PreviewTarget } from "./PlacePreviewCard";
-import { Field, Sheet } from "./ui";
+import PlacePreviewCard from "./PlacePreviewCard";
+import StopSheet from "./StopSheet";
+import { Sheet } from "./ui";
+import { usePlacePreview } from "./usePlacePreview";
 import type { TabProps } from "./types";
 
-const RouteMap = dynamic(() => import("./RouteMap"), { ssr: false, loading: () => <p className="tiny muted" role="status">Preparing the route map…</p> });
+const RouteMap = dynamic(() => import("./RouteMap"), {
+  ssr: false,
+  loading: () => (
+    <p className="tiny muted" role="status">
+      Preparing the route map…
+    </p>
+  ),
+});
 
 function modeOf(stop: Stop): Mode {
   return stop.modeToNext ?? "car";
@@ -46,59 +55,22 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
   const [modeStop, setModeStop] = useState<Stop | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+
   const closed = data.trip.status === "closed";
   const stops = data.stops;
-  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
-  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clearTimers = useCallback(() => {
-    if (openTimer.current) { clearTimeout(openTimer.current); openTimer.current = null; }
-    if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
-  }, []);
-
-  const hidePreview = useCallback(() => {
-    clearTimers();
-    setPreviewTarget(null);
-  }, [clearTimers]);
-
-  const scheduleClose = useCallback(() => {
-    if (openTimer.current) { clearTimeout(openTimer.current); openTimer.current = null; }
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => setPreviewTarget(null), 140);
-  }, []);
-
-  const keepPreviewOpen = useCallback(() => {
-    if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
-  }, []);
-
-  const showPreview = useCallback((stop: Stop, index: number, element: HTMLElement, meta?: string) => {
-    if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
-    if (openTimer.current) clearTimeout(openTimer.current);
-    const rect = element.getBoundingClientRect();
-    openTimer.current = setTimeout(() => {
-      setPreviewTarget({
-        stop,
-        index,
-        total: stops.length,
-        meta,
-        rect: { top: rect.top, left: rect.left, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
-      });
-    }, 80);
-  }, [stops.length]);
-
-  useEffect(() => () => clearTimers(), [clearTimers]);
+  const {
+    previewTarget,
+    showPreview,
+    showPreviewOnFocus,
+    markPointerDown,
+    scheduleClose,
+    keepPreviewOpen,
+    hidePreview,
+  } = usePlacePreview();
 
   useEffect(() => {
     if (editing || adding || modeStop || view !== "itinerary") hidePreview();
   }, [editing, adding, modeStop, view, hidePreview]);
-
-  useEffect(() => {
-    if (!previewTarget) return;
-    const onScroll = () => hidePreview();
-    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
-    return () => window.removeEventListener("scroll", onScroll, { capture: true });
-  }, [previewTarget, hidePreview]);
 
   // How far through the trip the group is, drawn as a gradient fill on the rail.
   const progress = useMemo(() => {
@@ -115,7 +87,13 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
     if (index < 0 || target < 0 || target >= next.length) return false;
     [next[index], next[target]] = [next[target], next[index]];
     setBusy(true);
-    const ok = await mutate("/stops", { method: "PUT", body: { order: next.map((stop) => stop.id), versions: Object.fromEntries(stops.map((stop) => [stop.id, stop.version])) } });
+    const ok = await mutate("/stops", {
+      method: "PUT",
+      body: {
+        order: next.map((stop) => stop.id),
+        versions: Object.fromEntries(stops.map((stop) => [stop.id, stop.version])),
+      },
+    });
     setBusy(false);
     return ok;
   }
@@ -141,8 +119,8 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
             <p className="eyebrow">Itinerary</p>
             <h2 style={{ marginTop: 6 }}>The route</h2>
             <p className="tiny muted">
-              {stops.length} stops · {Math.max(stops.length - 1, 0)} {stops.length === 2 ? "journey" : "journeys"} · {Math.round(progress)}%
-              elapsed
+              {stops.length} stops · {Math.max(stops.length - 1, 0)} {stops.length === 2 ? "journey" : "journeys"} ·{" "}
+              {Math.round(progress)}% elapsed
             </p>
           </div>
           {!closed ? (
@@ -154,10 +132,29 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
         </div>
 
         <div className="chips route-view-switch" role="group" aria-label="Route view">
-          <button type="button" className="chip" aria-pressed={view === "itinerary"} onClick={() => setView("itinerary")}><Icon name="route" size={15} />Itinerary</button>
-          <button type="button" className="chip" aria-pressed={view === "map"} onClick={() => setView("map")}><Icon name="pin" size={15} />Map view</button>
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={view === "itinerary"}
+            onClick={() => setView("itinerary")}
+          >
+            <Icon name="route" size={15} />
+            Itinerary
+          </button>
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={view === "map"}
+            onClick={() => setView("map")}
+          >
+            <Icon name="pin" size={15} />
+            Map view
+          </button>
         </div>
-        {view === "map" ? <RouteMap stops={stops} /> : stops.length === 0 ? (
+
+        {view === "map" ? (
+          <RouteMap stops={stops} />
+        ) : stops.length === 0 ? (
           <p className="muted small">No stops yet. Add the first one.</p>
         ) : (
           <div className="route-line stagger">
@@ -168,6 +165,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
             />
             {stops.map((stop, index) => {
               const last = index === stops.length - 1;
+              const nextStop = stops[index + 1];
               const mode = MODES.find((option) => option.id === modeOf(stop));
               const times = [humanTime(stop.arriveOn), humanTime(stop.departOn)].filter(Boolean).join(" → ");
               const stay = stayLabel(stop);
@@ -178,14 +176,21 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
                   <div
                     className={`stop ${closed ? "" : "stop-tap"}`}
                     role={closed ? undefined : "button"}
-                    tabIndex={closed ? undefined : 0}
-                    aria-label={closed ? undefined : `Edit ${stop.name}`}
+                    tabIndex={0}
+                    aria-label={closed ? `${stop.name} stop details` : `Edit ${stop.name}`}
+                    onPointerDown={markPointerDown}
                     onPointerEnter={(event) => {
-                      if (event.pointerType !== "touch") showPreview(stop, index, event.currentTarget, meta);
+                      if (event.pointerType !== "touch") {
+                        showPreview(stop, index, stops.length, event.currentTarget, meta);
+                      }
                     }}
                     onPointerLeave={(event) => {
                       if (event.pointerType !== "touch") scheduleClose();
                     }}
+                    onFocus={(event) => {
+                      showPreviewOnFocus(stop, index, stops.length, event.currentTarget, meta);
+                    }}
+                    onBlur={scheduleClose}
                     onClick={() => {
                       hidePreview();
                       if (!closed) setEditing(stop);
@@ -206,9 +211,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
                         {index === 0 ? <span className="badge">Start</span> : null}
                         {last ? <span className="badge">End</span> : null}
                       </div>
-                      <p className="stop-meta">
-                        {[times, stay].filter(Boolean).join(" · ") || "No times yet"}
-                      </p>
+                      <p className="stop-meta">{meta || "No times yet"}</p>
                       {stop.note ? <p className="stop-note">{stop.note}</p> : null}
                     </div>
                     {!closed ? <Icon name="right" size={15} className="stop-chevron" /> : null}
@@ -220,7 +223,9 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
                       <button
                         type="button"
                         className="mode-btn"
+                        disabled={closed}
                         onClick={() => !closed && setModeStop(stop)}
+                        aria-label={`Travel mode from ${stop.name} to ${nextStop?.name ?? "next stop"}: ${mode?.label ?? "Car / cab"}`}
                         title={closed ? "Trip closed" : "Change travel mode"}
                       >
                         <Icon name={mode?.icon ?? "car"} size={15} />
@@ -240,7 +245,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
       </p>
 
       <Sheet open={modeStop !== null} title="How are you getting there?" onClose={() => setModeStop(null)}>
-        <div className="chips">
+        <div className="chips" role="group" aria-label="Travel mode options">
           {MODES.map((mode) => (
             <button
               key={mode.id}
@@ -266,7 +271,10 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
           onMove={async (delta) => {
             const index = stops.findIndex((row) => row.id === editing.id);
             const ok = await move(index, delta);
-            if (ok) { setEditing(null); onToast("Stop moved"); }
+            if (ok) {
+              setEditing(null);
+              onToast("Stop moved");
+            }
             return ok;
           }}
           onClose={() => setEditing(null)}
@@ -279,7 +287,6 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
             onToast("Stop removed");
           }}
           mutate={mutate}
-          onToast={onToast}
         />
       ) : null}
 
@@ -295,223 +302,10 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
           }}
           onDeleted={async () => undefined}
           mutate={mutate}
-          onToast={onToast}
         />
       ) : null}
 
-      <PlacePreviewCard
-        target={previewTarget}
-        onKeepOpen={keepPreviewOpen}
-        onClose={scheduleClose}
-      />
+      <PlacePreviewCard target={previewTarget} onKeepOpen={keepPreviewOpen} onClose={scheduleClose} />
     </div>
-  );
-}
-
-function StopSheet({
-  stop,
-  stops,
-  index = 0,
-  onMove,
-  onClose,
-  onSaved,
-  onDeleted,
-  mutate,
-}: {
-  stop: Stop | null;
-  stops: Stop[];
-  index?: number;
-  onMove?: (delta: number) => Promise<boolean>;
-  onClose: () => void;
-  onSaved: () => Promise<void>;
-  onDeleted: () => Promise<void>;
-  mutate: TabProps["mutate"];
-  onToast: (message: string | null) => void;
-}) {
-  const destination = Boolean(stop && stops.at(-1)?.id === stop.id);
-  const [name, setName] = useState(stop?.name ?? "");
-  const [mode, setMode] = useState<Mode>(stop?.modeToNext ?? "car");
-  const [arriveOn, setArriveOn] = useState(stop?.arriveOn ?? "");
-  const [departOn, setDepartOn] = useState(stop?.departOn ?? "");
-  const [note, setNote] = useState(stop?.note ?? "");
-  const [afterId, setAfterId] = useState(stops[stops.length - 2]?.id ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  return (
-    <Sheet open title={stop ? "Edit stop" : "Add a stop"} onClose={onClose}>
-      <form
-        className="stack"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          setBusy(true);
-          setError(null);
-          const ok = stop
-            ? await mutate(`/stops/${stop.id}`, {
-                method: "PATCH",
-                body: {
-                  name,
-                  modeToNext: destination ? null : mode,
-                  arriveOn: arriveOn || null,
-                  departOn: departOn || null,
-                  note,
-                  version: stop.version,
-                },
-              })
-            : await mutate("/stops", {
-                method: "POST",
-                body: {
-                  name,
-                  modeToNext: mode,
-                  arriveOn: arriveOn || null,
-                  departOn: departOn || null,
-                  note,
-                  afterStopId: afterId || null,
-                },
-              });
-          setBusy(false);
-          if (ok) await onSaved();
-          else setError("Could not save that stop. Check the fields and try again.");
-        }}
-      >
-        <Field label="Stop name" htmlFor="stop-name">
-          <input
-            id="stop-name"
-            className="input"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            required
-          />
-        </Field>
-
-        {!stop ? (
-          <Field
-            label="Insert after"
-            htmlFor="after-stop"
-            hint="Pick a stop to place this one in the middle of the route."
-          >
-            <select id="after-stop" className="select" value={afterId} onChange={(event) => setAfterId(event.target.value)}>
-              <option value="">At the end, before the destination</option>
-              {stops.slice(0, -1).map((row) => (
-                <option key={row.id} value={row.id}>
-                  After {row.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ) : null}
-
-        {destination ? <p className="tiny muted">This is the destination, so there is no onward journey.</p> : <Field label="Travel mode onwards">
-          <div className="chips">
-            {MODES.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                className="chip chip-soft"
-                aria-pressed={mode === option.id}
-                onClick={() => setMode(option.id)}
-              >
-                <Icon name={option.icon} size={16} />
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </Field>}
-
-        <div className="row" style={{ gap: 10 }}>
-          <Field label="Arrive" htmlFor="arrive-on">
-            <input
-              id="arrive-on"
-              className="input"
-              type="datetime-local"
-              value={arriveOn}
-              onInput={(event) => setArriveOn(event.currentTarget.value)}
-            />
-          </Field>
-          <Field label="Depart" htmlFor="depart-on">
-            <input
-              id="depart-on"
-              className="input"
-              type="datetime-local"
-              value={departOn}
-              onInput={(event) => setDepartOn(event.currentTarget.value)}
-            />
-          </Field>
-        </div>
-
-        <Field label="Notes" htmlFor="stop-note" hint="Where you are staying, what to see, anything the group needs.">
-          <textarea
-            id="stop-note"
-            className="textarea"
-            rows={3}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-          />
-        </Field>
-
-        {error ? (
-          <p className="small" style={{ color: "var(--warn)" }}>
-            {error}
-          </p>
-        ) : null}
-
-        {stop && onMove ? (
-          <div className="row" style={{ gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={busy || index === 0}
-              onClick={async () => {
-                setBusy(true); setError(null);
-                const ok = await onMove(-1);
-                setBusy(false);
-                if (!ok) setError("The stop did not move. Check your connection or retry with the refreshed route.");
-              }}
-            >
-              <Icon name="up" size={14} />
-              Move up
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={busy || index === stops.length - 1}
-              onClick={async () => {
-                setBusy(true); setError(null);
-                const ok = await onMove(1);
-                setBusy(false);
-                if (!ok) setError("The stop did not move. Check your connection or retry with the refreshed route.");
-              }}
-            >
-              <Icon name="down" size={14} />
-              Move down
-            </button>
-          </div>
-        ) : null}
-
-        <div className="row-between">
-          {stop ? (
-            <button
-              type="button"
-              className="btn btn-danger btn-sm"
-              disabled={busy}
-              onClick={async () => {
-                if (!window.confirm(`Remove ${stop.name} from the route?`)) return;
-                setBusy(true);
-                const ok = await mutate(`/stops/${stop.id}`, { method: "DELETE", body: { version: stop.version } });
-                setBusy(false);
-                if (ok) await onDeleted();
-              }}
-            >
-              Delete
-            </button>
-          ) : (
-            <span />
-          )}
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? "Saving…" : stop ? "Save stop" : "Add stop"}
-          </button>
-        </div>
-      </form>
-    </Sheet>
   );
 }

@@ -1,17 +1,31 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  randomBytes,
-  randomInt,
-  randomUUID,
-  scryptSync,
-  timingSafeEqual,
-} from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { buildLedger, activeOn, resolveParticipants } from "./ledger";
 import { today } from "./dates";
-import { parsePaise } from "./money";
+import { formatPaise, parsePaise } from "./money";
+import {
+  PIN_RE,
+  assertNotLocked,
+  noteFailedPin,
+  openPin,
+  pinFields,
+  pinMatches,
+  publicMember,
+  publicMembers,
+  requirePin,
+} from "./pin";
 import { buildDemo } from "./seed";
 import { conflict, badRequest, forbidden, notFound, ApiError } from "./errors";
+import {
+  cleanCurrency,
+  cleanMode,
+  cleanName,
+  cleanStopTime,
+  cleanText,
+  cleanUpi,
+  isDay,
+  money,
+  validateStay,
+} from "./trip-validation";
 import type { Repo } from "./store";
 import type {
   Audience,
@@ -27,42 +41,16 @@ import type {
   Stop,
   Trip,
 } from "./types";
-import { CATEGORIES, MODES } from "./types";
+import { CATEGORIES } from "./types";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-export { today };
-export function isDay(value: unknown): value is Day {
-  if (typeof value !== "string" || !DAY_PATTERN.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
-}
-
-function cleanCurrency(value: unknown): string {
-  const currency = String(value).toUpperCase();
-  if (!["INR", "USD", "EUR", "GBP", "AED", "SGD"].includes(currency)) throw badRequest("Choose a supported trip currency");
-  return currency;
-}
+export { PIN_RE, cleanUpi, isDay, money, openPin, publicMember, publicMembers, today };
 
 function newCode(): string {
   let code = "";
   for (let i = 0; i < 6; i += 1) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
   return code;
-}
-
-function cleanName(raw: unknown, label = "name"): string {
-  const name = String(raw ?? "").trim().replace(/\s+/g, " ");
-  if (name.length < 1) throw badRequest(`Please enter a ${label}`);
-  if (name.length > 40) throw badRequest(`That ${label} is too long`);
-  return name;
-}
-
-function cleanText(raw: unknown, max = 400): string | null {
-  if (raw === null || raw === undefined) return null;
-  const text = String(raw).trim();
-  if (!text) return null;
-  return text.slice(0, max);
 }
 
 async function getSnapshotUnlocked(repo: Repo, code: string): Promise<Snapshot | null> {
@@ -149,16 +137,17 @@ export async function createTrip(repo: Repo, input: CreateTripInput, sessionKey:
     version: 1,
     createdAt: new Date().toISOString(),
   };
+  const adminName = cleanName(input.adminName, "name");
   const admin: Member = {
     id: adminId,
     tripId,
-    name: cleanName(input.adminName, "name"),
+    name: adminName,
     anonKey: sessionKey,
     joinedDay: input.startDay,
     joinedAt: new Date().toISOString(),
     leftDay: null,
     upiId: null,
-    ...pinFields(trip.id, cleanName(input.adminName), input.adminPin ?? String(randomInt(1000, 10000))),
+    ...pinFields(trip.id, adminName, input.adminPin ?? String(randomInt(1000, 10000))),
     failedPins: 0,
     lockedUntil: null,
     role: "admin",
@@ -182,12 +171,6 @@ export async function createTrip(repo: Repo, input: CreateTripInput, sessionKey:
 
   // the generated PIN is shown once, so an API client can still come back later
   return { trip, member: publicMember(admin) };
-}
-
-function requirePin(value: unknown): string {
-  const pin = String(value ?? "").trim();
-  if (!PIN_RE.test(pin)) throw badRequest("Your PIN has to be 4 digits");
-  return pin;
 }
 
 async function joinTripUnlocked(
@@ -222,7 +205,7 @@ async function joinTripUnlocked(
 
 
   if (sameName) {
-    await assertNotLocked(sameName);
+    assertNotLocked(sameName);
     if (sameName.pinHash && !pinMatches(sameName, trip.id, name, pin)) {
       await noteFailedPin(repo, sameName);
       throw new ApiError(409, "That name is already on this trip and the PIN does not match", { persistAttempt: true });
@@ -275,31 +258,6 @@ async function joinTripUnlocked(
     previous ? `${previous.name} switched to ${member.name}` : `${member.name} joined`,
   );
   return { trip, member: publicMember(member), rejoined: true, switched: Boolean(previous) };
-}
-
-const MAX_PIN_FAILS = 5;
-const PIN_LOCK_MS = 5 * 60 * 1000;
-
-async function assertNotLocked(member: Member) {
-  if (!member.lockedUntil) return;
-  const until = new Date(member.lockedUntil).getTime();
-  if (Number.isFinite(until) && until > Date.now()) {
-    const seconds = Math.ceil((until - Date.now()) / 1000);
-    throw new ApiError(429, `Too many wrong PINs. Try again in ${seconds}s`);
-  }
-}
-
-/** A 4-digit PIN is 10,000 guesses; without a counter it is a formality. */
-async function noteFailedPin(repo: Repo, member: Member) {
-  const failed = (member.failedPins ?? 0) + 1;
-  if (failed >= MAX_PIN_FAILS) {
-    await repo.updateMember(member.id, {
-      failedPins: 0,
-      lockedUntil: new Date(Date.now() + PIN_LOCK_MS).toISOString(),
-    });
-    return;
-  }
-  await repo.updateMember(member.id, { failedPins: failed });
 }
 
 /** Removes one session's access to a member without deleting the member. */
@@ -402,66 +360,6 @@ async function logActivity(
   });
 }
 
-export function money(paise: number): string {
-  return `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
-}
-
-export const PIN_RE = /^\d{4}$/;
-
-/**
- * The hash verifies a rejoin; this sealed copy lets the owner see their own PIN again.
- * AES-GCM keeps a database dump from handing out everyone's rejoin token.
- */
-const PIN_KEY = scryptSync(process.env.SESSION_SECRET ?? "tripsplit-dev-pin", "tripsplit-pin-v1", 32);
-
-function sealPin(pin: string): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", PIN_KEY, iv);
-  const body = Buffer.concat([cipher.update(pin, "utf8"), cipher.final()]);
-  return [iv, cipher.getAuthTag(), body].map((part) => part.toString("base64")).join(".");
-}
-
-export function openPin(sealed: string | null | undefined): string | null {
-  if (!sealed) return null;
-  try {
-    const [iv, tag, body] = sealed.split(".").map((part) => Buffer.from(part, "base64"));
-    const decipher = createDecipheriv("aes-256-gcm", PIN_KEY, iv);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8");
-  } catch {
-    return null;
-  }
-}
-
-function hashPin(tripId: string, name: string, pin: string): string {
-  return scryptSync(pin, `${tripId}|${name.trim().toLowerCase()}`, 32).toString("hex");
-}
-
-function pinFields(tripId: string, name: string, pin: string) {
-  const clean = requirePin(pin);
-  return { pinHash: hashPin(tripId, name, clean), pinSealed: sealPin(clean) };
-}
-
-function pinMatches(member: Member, tripId: string, name: string, pin: string): boolean {
-  if (!member.pinHash) return false;
-  const candidate = Buffer.from(hashPin(tripId, name, pin), "hex");
-  const stored = Buffer.from(member.pinHash, "hex");
-  return candidate.length === stored.length && timingSafeEqual(candidate, stored);
-}
-
-/** Public member fields exclude every credential and PIN limiter field. */
-export function publicMember<T extends Member>(member: T): T {
-  const {
-    pinHash: _pinHash, pinSealed: _pinSealed, anonKey: _anonKey,
-    altKeys: _altKeys, failedPins: _failedPins, lockedUntil: _lockedUntil, ...rest
-  } = member;
-  return rest as T;
-}
-
-export function publicMembers<T extends Member>(members: T[]): T[] {
-  return members.map((member) => publicMember(member));
-}
-
 export interface MemberPatch {
   version?: number;
   name?: string;
@@ -470,28 +368,16 @@ export interface MemberPatch {
   upiId?: string | null;
 }
 
-const UPI_RE = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/;
-
-export function cleanUpi(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  const text = String(value).trim();
-  if (!text) return null;
-  if (!UPI_RE.test(text)) throw badRequest("That does not look like a UPI ID (name@bank)");
-  return text.toLowerCase();
-}
-
 async function patchMemberUnlocked(repo: Repo, code: string, sessionKey: string, memberId: string, patch: MemberPatch) {
   const { trip, member } = await requireMember(repo, code, sessionKey);
   const target = await repo.memberById(memberId);
   if (!target || target.tripId !== trip.id) throw notFound("No such member");
 
   requireOpen(trip);
-  const isSelf = target.id === member.id;
-  if (!isSelf) requireAdmin(trip, member);
+  if (target.id !== member.id) requireAdmin(trip, member);
 
   const next: Partial<Member> = {};
   if (patch.name !== undefined) {
-    if (!isSelf) requireAdmin(trip, member);
     next.name = cleanName(patch.name, "name");
     const others = await repo.members(trip.id);
     if (others.some((row) => row.id !== target.id && row.name.toLowerCase() === next.name!.toLowerCase())) {
@@ -502,12 +388,10 @@ async function patchMemberUnlocked(repo: Repo, code: string, sessionKey: string,
   }
   if (patch.leftDay !== undefined) {
     if (patch.leftDay !== null && !isDay(patch.leftDay)) throw badRequest("Invalid leave date");
-    if (!isSelf) requireAdmin(trip, member);
     if (patch.leftDay !== null && patch.leftDay < target.joinedDay) throw badRequest("Last day cannot be before the join day");
     next.leftDay = patch.leftDay;
   }
   if (patch.upiId !== undefined) {
-    if (!isSelf) requireAdmin(trip, member);
     next.upiId = cleanUpi(patch.upiId);
   }
   if (patch.version !== undefined && patch.version !== target.version) throw conflict(target.version);
@@ -581,23 +465,6 @@ export interface StopInput {
   departOn?: string | null;
   note?: string | null;
   afterStopId?: string | null;
-}
-
-function cleanMode(value: unknown): Mode | null {
-  if (value === null || value === undefined || value === "") return null;
-  if (!MODES.some((mode) => mode.id === value)) throw badRequest("Unknown travel mode");
-  return value as Mode;
-}
-
-function cleanStopTime(value: unknown): string | null {
-  if (value === null || value === undefined || value === "") return null;
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) || !isDay(value.slice(0, 10))) {
-    throw badRequest("Use a valid arrival/departure date and time");
-  }
-  return value;
-}
-function validateStay(arrival: string | null, departure: string | null) {
-  if (arrival && departure && arrival > departure) throw badRequest("Departure cannot be before arrival");
 }
 
 /** Keep endpoint metadata and one mode per actual adjacent leg consistent. */
@@ -694,7 +561,6 @@ async function deleteStopUnlocked(repo: Repo, code: string, sessionKey: string, 
   if (version !== undefined && version !== target.version) throw conflict(target.version);
   if (stops.length <= 2) throw badRequest("A route needs at least a start and an end");
   const remaining = stops.filter((row) => row.id !== stopId);
-  if (remaining.length === stops.length) throw notFound("No such stop");
   await repo.deleteStop(stopId);
   await repo.reorderStops(trip.id, remaining.map((row) => row.id));
   const route = await syncRoute(repo, trip.id);
@@ -778,7 +644,7 @@ function buildExpensePayload(
     const sum = rows.reduce((total, row) => total + row.paise, 0);
     if (rows.length < 1) throw badRequest("Exact split needs at least one person");
     if (sum !== totalPaise) {
-      throw badRequest(`Exact shares add up to ₹${(sum / 100).toFixed(2)}, not ₹${(totalPaise / 100).toFixed(2)}`);
+      throw badRequest(`Exact shares add up to ${formatPaise(sum)}, not ${formatPaise(totalPaise)}`);
     }
     return {
       payload: {

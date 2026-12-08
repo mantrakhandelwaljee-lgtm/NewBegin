@@ -13,6 +13,7 @@ import BalancesTab from "@/app/components/BalancesTab";
 import SettleTab from "@/app/components/SettleTab";
 import { formatPaise } from "@/lib/money";
 import Icon from "@/app/components/icons";
+import { memberInitials } from "@/app/components/types";
 import { copyText, shareText } from "@/lib/clipboard";
 
 type Tab = "route" | "expenses" | "balances" | "settle";
@@ -23,15 +24,6 @@ const TAB_ORDER: [Tab, string][] = [
   ["balances", "Balances"],
   ["settle", "Settle"],
 ];
-
-function initials(name: string): string {
-  return name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
-}
 
 export default function TripView({ code }: { code: string }) {
   const [data, setData] = useState<ViewerSnapshot | null>(null);
@@ -136,7 +128,7 @@ export default function TripView({ code }: { code: string }) {
         </div>
         <div className="card rise">
           <p className="eyebrow">404</p>
-          <h2 style={{ margin: "8px 0 6px" }}>That trip does not exist</h2>
+          <h1 style={{ margin: "8px 0 6px", fontSize: 30 }}>That trip does not exist</h1>
           <p className="muted small">Check the link, or start a fresh trip from the home page.</p>
           <div className="row" style={{ marginTop: 20, gap: 10, flexWrap: "wrap" }}>
             {/* a plain anchor, not a client-side link: this must work even if the router is wedged */}
@@ -205,7 +197,7 @@ export default function TripView({ code }: { code: string }) {
                 title={member.name}
                 aria-hidden
               >
-                {initials(member.name)}
+                {memberInitials(member.name)}
               </span>
             ))}
             <span className="small muted" style={{ marginLeft: 10 }}>
@@ -360,7 +352,7 @@ export default function TripView({ code }: { code: string }) {
             <span className="avatar-stack" aria-hidden>
               {data.members.slice(0, 5).map((member, index) => (
                 <span key={member.id} className={`avatar alt-${index % 5}`} title={member.name}>
-                  {initials(member.name)}
+                  {memberInitials(member.name)}
                 </span>
               ))}
             </span>

@@ -2,14 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { CATEGORIES } from "@/lib/types";
-import { formatPaise, parsePaise } from "@/lib/money";
+import { formatPaise } from "@/lib/money";
 import { spendingWindow } from "@/lib/spending";
 import { toCsv } from "@/lib/csv";
-import { upiLink } from "@/lib/upi";
-import { Confetti, CountUp, Field, Money, Sheet } from "./ui";
-import Icon from "./icons";
 import { copyText } from "@/lib/clipboard";
-import type { TabProps } from "./types";
+import { Confetti, CountUp, Money } from "./ui";
+import Icon from "./icons";
+import TripSettingsSheet from "./TripSettingsSheet";
+import UpiSheet from "./UpiSheet";
+import { isTripAdmin, type TabProps } from "./types";
 
 function Bars({
   items,
@@ -26,7 +27,7 @@ function Bars({
       {items.map((item) => (
         <div className="bar-row" key={item.label}>
           <span className="truncate">{item.label}</span>
-          <span className="bar-track">
+          <span className="bar-track" aria-hidden>
             <span
               className={`bar-fill ${alt ? "alt" : ""}`}
               style={{ width: `${item.paise === 0 ? 0 : Math.max(3, Math.round((item.paise / max) * 100))}%` }}
@@ -60,11 +61,15 @@ function Donut({
   const stroke = 16;
   const circumference = 2 * Math.PI * radius;
   let cursor = 0;
+  const chartSummary = items
+    .map((item) => `${item.label} ${Math.round((item.paise / Math.max(total, 1)) * 100)}%`)
+    .join(", ");
 
   return (
     <div className="donut-wrap">
       <div className="donut">
-        <svg viewBox="0 0 132 132" role="img" aria-label="Spending by category">
+        <svg viewBox="0 0 132 132" role="img" aria-label={`Spending by category: ${chartSummary}`}>
+          <title>Spending by category: {chartSummary}</title>
           <circle cx="66" cy="66" r={radius} fill="none" stroke="var(--surface-2)" strokeWidth={stroke} />
           {items.map((item) => {
             const length = total > 0 ? (item.paise / total) * circumference : 0;
@@ -103,102 +108,18 @@ function Donut({
   );
 }
 
-function TripSettings({
-  data,
-  mutate,
-  onClose,
-  onSaved,
-}: {
-  data: TabProps["data"];
-  mutate: TabProps["mutate"];
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [name, setName] = useState(data.trip.name);
-  const [startDay, setStartDay] = useState(data.trip.startDay);
-  const [endDay, setEndDay] = useState(data.trip.endDay);
-  const [version] = useState(data.trip.version);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  return (
-    <Sheet open title="Trip settings" onClose={onClose}>
-      <form
-        className="stack"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          setBusy(true);
-          setError(null);
-          const ok = await mutate("", {
-            method: "PATCH",
-            body: { name, startDay, endDay, version },
-          });
-          setBusy(false);
-          if (ok) onSaved();
-          else setError("Could not save. Someone may have changed the trip a moment ago.");
-        }}
-      >
-        <Field label="Trip name" htmlFor="settings-name">
-          <input
-            id="settings-name"
-            className="input"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            required
-          />
-        </Field>
-        <div className="row" style={{ gap: 10 }}>
-          <Field label="Starts" htmlFor="settings-start">
-            <input
-              id="settings-start"
-              className="input"
-              type="date"
-              value={startDay}
-              onChange={(event) => setStartDay(event.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Ends" htmlFor="settings-end">
-            <input
-              id="settings-end"
-              className="input"
-              type="date"
-              value={endDay}
-              min={startDay}
-              onChange={(event) => setEndDay(event.target.value)}
-              required
-            />
-          </Field>
-        </div>
-        {error ? (
-          <p className="small" style={{ color: "var(--warn)" }}>
-            {error}
-          </p>
-        ) : null}
-        <p className="tiny muted">
-          Changing dates does not move existing expenses; each one stays on the day it was booked.
-        </p>
-        <div className="row" style={{ justifyContent: "flex-end" }}>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? "Saving…" : "Save trip"}
-          </button>
-        </div>
-      </form>
-    </Sheet>
-  );
-}
-
 export default function SettleTab({ data, mutate, onToast }: TabProps) {
   const [spendPage, setSpendPage] = useState(0);
   const [payTarget, setPayTarget] = useState<{ memberId: string; paise: number } | null>(null);
   const memberById = new Map(data.members.map((member) => [member.id, member]));
+  const payTargetMember = payTarget ? memberById.get(payTarget.memberId) : undefined;
   const [busy, setBusy] = useState(false);
   const [celebrate, setCelebrate] = useState(false);
   const [settings, setSettings] = useState(false);
   const ledger = data.ledger;
   const currency = data.trip.currency;
   const closed = data.trip.status === "closed";
-  const isAdmin = data.me?.role === "admin" || data.me?.id === data.trip.adminMemberId;
+  const isAdmin = isTripAdmin(data);
 
   const daily = spendingWindow(ledger.dayTotals, data.trip.startDay, data.trip.endDay, spendPage);
   const dayItems = daily.rows.map((row) => ({
@@ -258,44 +179,49 @@ export default function SettleTab({ data, mutate, onToast }: TabProps) {
           </div>
           {isAdmin ? (
             <div className="row" style={{ gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <button type="button" className="btn btn-sm btn-ghost" disabled={closed} onClick={() => setSettings(true)}>
-              <Icon name="calendar" size={14} />
-              Dates
-            </button>
-            <button
-              type="button"
-              className={closed ? "btn btn-sm" : "btn btn-sm btn-primary"}
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                const ok = await mutate("", {
-                  method: "PATCH",
-                  body: { status: closed ? "open" : "closed", version: data.trip.version },
-                });
-                setBusy(false);
-                if (ok) {
-                  onToast(closed ? "Trip reopened for edits" : "Trip closed — the snapshot below is final");
-                  if (!closed) setCelebrate(true);
-                }
-              }}
-            >
-              {busy ? "Saving…" : closed ? "Reopen trip" : "Close the trip"}
-            </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                disabled={closed}
+                onClick={() => setSettings(true)}
+              >
+                <Icon name="calendar" size={14} />
+                Dates
+              </button>
+              <button
+                type="button"
+                className={closed ? "btn btn-sm" : "btn btn-sm btn-primary"}
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  const ok = await mutate("", {
+                    method: "PATCH",
+                    body: { status: closed ? "open" : "closed", version: data.trip.version },
+                  });
+                  setBusy(false);
+                  if (ok) {
+                    onToast(closed ? "Trip reopened for edits" : "Trip closed — the snapshot below is final");
+                    if (!closed) setCelebrate(true);
+                  }
+                }}
+              >
+                {busy ? "Saving…" : closed ? "Reopen trip" : "Close the trip"}
+              </button>
             </div>
           ) : null}
         </div>
-        {payTarget ? (
-        <UpiSheet
-          member={memberById.get(payTarget.memberId)!}
-          paise={payTarget.paise}
-          currency={currency}
-          tripName={data.trip.name}
-          onClose={() => setPayTarget(null)}
-          onToast={onToast}
-        />
-      ) : null}
+        {payTarget && payTargetMember ? (
+          <UpiSheet
+            member={payTargetMember}
+            paise={payTarget.paise}
+            currency={currency}
+            tripName={data.trip.name}
+            onClose={() => setPayTarget(null)}
+            onToast={onToast}
+          />
+        ) : null}
 
-      {closed ? (
+        {closed ? (
           <p className="tiny" style={{ marginTop: 10, color: "var(--warn)", fontWeight: 600 }}>
             Closed. Expenses and stops are locked; the admin can reopen if a bill turns up late.
           </p>
@@ -325,7 +251,7 @@ export default function SettleTab({ data, mutate, onToast }: TabProps) {
                 <div className="grow" style={{ minWidth: 0 }}>
                   <p className="small" style={{ fontWeight: 700 }}>
                     {transfer.fromName}
-                    <span className="pay-arrow">
+                    <span className="pay-arrow" aria-hidden>
                       <Icon name="right" size={13} />
                     </span>
                     {transfer.toName}
@@ -355,7 +281,7 @@ export default function SettleTab({ data, mutate, onToast }: TabProps) {
         )}
         <p className="tiny muted" style={{ marginTop: 12 }}>
           {ledger.settlementOptimal ? "Minimum proven: " : "Simplified plan (minimum not proven): "}
-          {ledger.settlement.length} transfers. Upper bound: {" "}
+          {ledger.settlement.length} transfers. Upper bound:{" "}
           {Math.max(ledger.people.filter((person) => person.netPaise !== 0).length - 1, 0)}. Balances sum to{" "}
           {formatPaise(ledger.people.reduce((sum, person) => sum + person.netPaise, 0), currency)}.
         </p>
@@ -383,8 +309,11 @@ export default function SettleTab({ data, mutate, onToast }: TabProps) {
                     className={`amount ${person.netPaise >= 0 ? "pos" : "neg"}`}
                   />
                 </div>
-                <div className="bar-track" style={{ height: 6 }}>
-                  <span className="bar-fill" style={{ width: `${Math.max(share, 2)}%` }} />
+                <div className="bar-track" style={{ height: 6 }} aria-hidden>
+                  <span
+                    className="bar-fill"
+                    style={{ width: `${person.consumedPaise === 0 ? 0 : Math.max(share, 2)}%` }}
+                  />
                 </div>
                 <div className="row-between tiny muted">
                   <span>paid {formatPaise(person.paidPaise, currency)}</span>
@@ -419,21 +348,45 @@ export default function SettleTab({ data, mutate, onToast }: TabProps) {
       <div className="card">
         <p className="eyebrow">When it went</p>
         <h2 style={{ margin: "6px 0 12px" }}>Day by day</h2>
-        {ledger.expenses.length ? <>
-          <p className="tiny muted" style={{ marginBottom: 12 }}>{daily.rows[0]?.day} → {daily.rows.at(-1)?.day} · zero-spend days included</p>
-          <Bars items={dayItems} alt currency={currency} />
-          {daily.pages > 1 ? <div className="row-between" style={{ marginTop: 14 }}>
-            <button type="button" className="btn btn-sm" disabled={daily.page === 0} onClick={() => setSpendPage(daily.page - 1)}>Earlier days</button>
-            <span className="tiny muted">{daily.page + 1} / {daily.pages}</span>
-            <button type="button" className="btn btn-sm" disabled={daily.page + 1 === daily.pages} onClick={() => setSpendPage(daily.page + 1)}>Later days</button>
-          </div> : null}
-        </> : <p className="muted small">No expenses yet.</p>}
+        {ledger.expenses.length ? (
+          <>
+            <p className="tiny muted" style={{ marginBottom: 12 }}>
+              {daily.rows[0]?.day} → {daily.rows.at(-1)?.day} · zero-spend days included
+            </p>
+            <Bars items={dayItems} alt currency={currency} />
+            {daily.pages > 1 ? (
+              <div className="row-between" style={{ marginTop: 14 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={daily.page === 0}
+                  onClick={() => setSpendPage(daily.page - 1)}
+                >
+                  Earlier days
+                </button>
+                <span className="tiny muted">
+                  {daily.page + 1} / {daily.pages}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={daily.page + 1 === daily.pages}
+                  onClick={() => setSpendPage(daily.page + 1)}
+                >
+                  Later days
+                </button>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <p className="muted small">No expenses yet.</p>
+        )}
       </div>
 
       <Confetti show={celebrate} onDone={() => setCelebrate(false)} />
 
       {settings ? (
-        <TripSettings
+        <TripSettingsSheet
           key="settings"
           data={data}
           mutate={mutate}
@@ -470,93 +423,5 @@ export default function SettleTab({ data, mutate, onToast }: TabProps) {
         </div>
       </div>
     </div>
-  );
-}
-
-function UpiSheet({
-  member,
-  paise,
-  currency,
-  tripName,
-  onClose,
-  onToast,
-}: {
-  member: { id: string; name: string; upiId: string | null };
-  paise: number;
-  currency: string;
-  tripName: string;
-  onClose: () => void;
-  onToast: (message: string | null) => void;
-}) {
-  const [amount, setAmount] = useState((paise / 100).toFixed(2).replace(/\.00$/, ""));
-  const [error, setError] = useState<string | null>(null);
-
-  let paiseNow = 0;
-  try {
-    paiseNow = parsePaise(amount);
-  } catch {
-    paiseNow = 0;
-  }
-  const link = upiLink({
-    vpa: member.upiId ?? "",
-    name: member.name,
-    amountPaise: paiseNow,
-    note: tripName,
-  });
-
-  return (
-    <Sheet open title={`Pay ${member.name}`} onClose={onClose}>
-      <div className="stack">
-        <div className="card upi-card">
-          <p className="eyebrow">UPI ID</p>
-          <p className="mono" style={{ margin: "4px 0 0", fontWeight: 700 }}>{member.upiId}</p>
-          <p className="tiny muted" style={{ marginTop: 6 }}>
-            The amount is filled in for you — change it before you open the app if you are paying something else.
-          </p>
-        </div>
-
-        <Field label="Amount" htmlFor="upi-amount" hint="Edit this to pay a custom amount.">
-          <input
-            id="upi-amount"
-            className="input input-money"
-            inputMode="decimal"
-            value={amount}
-            onChange={(event) => {
-              setAmount(event.target.value);
-              setError(null);
-            }}
-            onBlur={() => {
-              if (!amount.trim()) return;
-              try {
-                parsePaise(amount);
-              } catch {
-                setError("That is not an amount");
-              }
-            }}
-          />
-        </Field>
-
-        {error ? <p className="small" style={{ color: "var(--warn)" }}>{error}</p> : null}
-
-        <a className="btn btn-primary btn-block" href={link} onClick={() => onToast("Opening your UPI app…")}>
-          <Icon name="arrowUpRight" size={15} />
-          Open UPI app{paiseNow > 0 ? ` · ${formatPaise(paiseNow, currency)}` : ""}
-        </a>
-        <button
-          type="button"
-          className="btn btn-block"
-          onClick={async () => {
-            await copyText(member.upiId ?? "");
-            onToast("UPI ID copied");
-          }}
-        >
-          <Icon name="copy" size={14} />
-          Copy UPI ID
-        </button>
-        <p className="tiny muted">
-          On a laptop the UPI link has nothing to open — copy the ID and pay from your phone.
-        </p>
-      </div>
-    </Sheet>
   );
 }

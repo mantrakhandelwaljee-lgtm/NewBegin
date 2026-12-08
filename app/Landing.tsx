@@ -107,14 +107,14 @@ export default function Landing() {
     <>
       <ScrollScene />
       <main className="wrap wrap-wide">
-        <div className="row-between" style={{ marginBottom: 22 }}>
+        <header className="row-between" style={{ marginBottom: 22 }}>
           <span className="wordmark">
             Trip<em>Split</em>
           </span>
           <div className="row" style={{ gap: 8 }}>
             <ThemeToggle />
           </div>
-        </div>
+        </header>
 
         <section className="hero">
           <div className="hero-copy rise">

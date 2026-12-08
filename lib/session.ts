@@ -9,7 +9,8 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 export const SESSION_COOKIE = "ts_session";
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
-function secret(): string {
+/** Returns the HMAC/PIN secret, requiring a strong server secret in production. */
+export function sessionSecret(): string {
   const value = process.env.SESSION_SECRET;
   if (process.env.NODE_ENV === "production" && (!value || value.length < 32)) {
     throw new Error("SESSION_SECRET must contain at least 32 characters in production");
@@ -18,7 +19,7 @@ function secret(): string {
 }
 
 function sign(value: string): string {
-  return createHmac("sha256", secret()).update(value).digest("base64url");
+  return createHmac("sha256", sessionSecret()).update(value).digest("base64url");
 }
 
 export function encodeSession(key: string): string {
