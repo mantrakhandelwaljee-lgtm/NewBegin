@@ -1,6 +1,6 @@
 # Spec checklist
 
-Requirements mapping for this adaptation. Local tests and HTTP checks are evidence of local behavior; hosted deployment is still pending. Upstream authorship and deployment claims do not apply to this version.
+Requirements mapping for this adaptation. The public deployment at https://tripsplit-ochre.vercel.app passed 29/29 HTTP checks, alongside hosted PostgreSQL integration checks. Upstream authorship and deployment claims do not apply to this version.
 
 Legend: `test:` a unit/service test, `live:` an HTTP check in `npm run verify:live`.
 
@@ -64,7 +64,7 @@ Legend: `test:` a unit/service test, `live:` an HTTP check in `npm run verify:li
 
 | # | Requirement | Where | Proof |
 | --- | --- | --- | --- |
-| 1 | Live on a public URL with GitHub linked | Vercel Next.js config prepared; new deployment pending | 29/29 HTTP checks passed locally |
+| 1 | Live on a public URL with GitHub linked | https://tripsplit-ochre.vercel.app · GitHub linked in the app and Vercel | 29/29 HTTP checks passed on production |
 
 ## 5 Edge cases
 
@@ -95,7 +95,7 @@ Legend: `test:` a unit/service test, `live:` an HTTP check in `npm run verify:li
 
 | Deliverable | Status |
 | --- | --- |
-| Deployed URL | pending for this adaptation |
+| Deployed URL | https://tripsplit-ochre.vercel.app |
 | GitHub repo with source + README | https://github.com/mantrakhandelwaljee-lgtm/TripSplit |
 | README covers overview, features, stack, setup, env, late-joiner + settlement logic, extras | done |
 | `.env.example` | done |
@@ -119,9 +119,9 @@ This adaptation uses a substantial third-party codebase. It is **not** represent
 - PostgreSQL schema and Data API denial tested using PGlite; current screenshot checks at 320/390/1280px.
 - CSV formula neutralization, valid stay times, and frozen currency after expenses exist.
 
-## Outstanding release checks
+## Release verification and remaining manual checks
 
-- Fresh hosted Supabase provisioning and persistent postgres.js integration verification.
-- Public Vercel deployment and another `verify:live` run against that URL.
+- Fresh Supabase provisioning, runtime role grants and hosted postgres.js concurrency/persistence checks: complete.
+- Public Vercel deployment and 29/29 `verify:live` checks against that URL: complete.
 - Real-phone UPI handoff; a new optional demo video for this adaptation.
 - Realtime remains polling; reordering uses buttons; FX and recorded payment confirmation are not implemented.

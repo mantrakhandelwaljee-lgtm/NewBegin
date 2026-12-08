@@ -430,6 +430,7 @@ export default function Landing() {
 
         <p className="footer-note">
           Every rupee is integer paise, computed by deterministic code, then dressed up as currency.
+          {" · "}<a href="https://github.com/mantrakhandelwaljee-lgtm/TripSplit" target="_blank" rel="noopener noreferrer">Source code</a>
         </p>
       </main>
     </>

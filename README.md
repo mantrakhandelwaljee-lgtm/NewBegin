@@ -2,7 +2,9 @@
 
 A multi-stop group trip planner with participation-aware expenses, live balances and a deterministic settlement plan. This version builds on [BanothSidharth/tripsplit-h2s](https://github.com/BanothSidharth/tripsplit-h2s), preserving its look, typography, animations, responsive layouts and existing features. See [source attribution](THIRD_PARTY.md).
 
-Repository: [mantrakhandelwaljee-lgtm/TripSplit](https://github.com/mantrakhandelwaljee-lgtm/TripSplit). A new public deployment has **not yet been verified**. The upstream deployment belongs to its author.
+**Live:** https://tripsplit-ochre.vercel.app
+
+**Repository:** [mantrakhandelwaljee-lgtm/TripSplit](https://github.com/mantrakhandelwaljee-lgtm/TripSplit). Deployed on Vercel with a fresh Supabase database; functions and database are in Mumbai. The upstream deployment belongs to its author.
 
 ## Features
 
@@ -41,11 +43,11 @@ Open http://localhost:3000 and choose **Try the demo trip**. Without `DATABASE_U
 
 1. Create a **fresh** Supabase project. Copy its transaction-pooler Postgres URI (port 6543), with the password URL-encoded.
 2. Copy `.env.example` to `.env.local`. Set `DATABASE_URL` and a random `SESSION_SECRET` of at least 32 characters. Keep these server-only; never prefix them with `NEXT_PUBLIC_`.
-3. Apply the schema using `npm run db:push`. This reads `.env.local` and applies `db/schema.sql` in a transaction. It is safe to rerun. Use the database-owner connection for schema setup.
+3. Apply the schema using `npm run db:push`. This reads `.env.local` and applies `db/schema.sql` in a transaction. It is safe to rerun. Use the database-owner connection for schema setup. For runtime, provision a dedicated `tripsplit_app` LOGIN with a generated password and apply `db/runtime-access.sql` as the owner. Use that role’s pooler URI in Vercel; never commit either password.
 4. Import this repository into Vercel as a **Next.js** project, root directory `.`. Set `DATABASE_URL`, `SESSION_SECRET`, `APP_TZ=Asia/Kolkata`, and `DATABASE_SSL=true` in its environment. Build command: `npm run build`.
 5. Deploy, then run `npm run verify:live -- https://YOUR-DEPLOYMENT.vercel.app`. This creates a throwaway test trip. Verify multi-device updates and UPI handoff on real phones before submission.
 
-The server's database connection is privileged. API authorization is essential; RLS denies direct browser access and does not replace server checks. No Supabase browser Auth setup or client API key is needed.
+Production uses a dedicated server role with CRUD access to the six app tables, no administrative privileges and no RLS bypass. Its explicit policies permit server access; the API enforces trip membership and admin rules. Browser roles remain denied. No Supabase browser Auth setup or client API key is needed. `DATABASE_URL` and `SESSION_SECRET` are Sensitive variables in the project's production and preview environments; `.env.local` and `.local` are excluded from Git and deployment uploads.
 
 | Variable | Purpose |
 | --- | --- |
@@ -59,16 +61,17 @@ The server's database connection is privileged. API authorization is essential; 
 ```sh
 npm run check          # tests, TypeScript and production build
 npm run verify:live -- http://localhost:3000
+npm run verify:database # explicit hosted checks using .env.local
 npm audit
 ```
 
-The tests include the nine brief edge cases, a Postgres schema/RLS test using PGlite, and an independent subset-partition oracle checking the minimum settlement count for 200 deterministic groups. Local HTTP checks cover create/join, route editing, all modes, split validation, stale writes, closure and PIN lockout. Hosted Postgres row locking, persistence across server instances, public deployment and real UPI apps still need deployment verification.
+The tests include the nine brief edge cases, a Postgres schema/RLS test using PGlite, and an independent subset-partition oracle checking the minimum settlement count for 200 deterministic groups. Local HTTP checks cover create/join, route editing, all modes, split validation, stale writes, closure and PIN lockout. **Verified on 8 December 2026:** 74 tests, TypeScript, production build, hosted PostgreSQL concurrency/persistence/role checks and **29/29 HTTP checks against https://tripsplit-ochre.vercel.app** passed. Live browser checks confirmed demo creation, refresh persistence, the ₹12,600 settlement, QR invite and a 390px layout without horizontal overflow. Supabase security, performance and health checks report no warning/critical findings. Real-phone UPI handoff remains a manual check.
 
 [Requirements and evidence](docs/SPEC-CHECKLIST.md) · [Architecture and limits](docs/ARCHITECTURE.md)
 
 ## Screenshots
 
-These are current local screenshots, not proof of deployment.
+The route/expense/desktop screenshots below were captured locally. This additional [production mobile screenshot](docs/screenshots/production-mobile.jpg) was captured from the public deployment.
 
 | Route | Expenses | Settlement |
 | --- | --- | --- |
