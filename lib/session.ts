@@ -7,6 +7,7 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
  */
 
 export const SESSION_COOKIE = "ts_session";
+export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
 function secret(): string {
   const value = process.env.SESSION_SECRET;
@@ -36,8 +37,11 @@ export function decodeSession(token: string | undefined | null): { key: string }
   const b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
-    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { key?: string };
-    return typeof parsed.key === "string" && parsed.key.length > 0 ? { key: parsed.key } : null;
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { key?: unknown; at?: unknown };
+    if (typeof parsed.key !== "string" || !parsed.key || typeof parsed.at !== "number" ||
+        !Number.isSafeInteger(parsed.at) || parsed.at > Date.now() ||
+        Date.now() - parsed.at >= SESSION_MAX_AGE_SECONDS * 1000) return null;
+    return { key: parsed.key };
   } catch {
     return null;
   }

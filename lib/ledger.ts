@@ -147,6 +147,7 @@ export function buildLedger(snapshot: Snapshot): Ledger {
   const { trip, members, expenses } = snapshot;
   const paid = new Map<string, number>();
   const consumed = new Map<string, number>();
+  const memberById = new Map(members.map((member) => [member.id, member]));
   for (const member of members) {
     paid.set(member.id, 0);
     consumed.set(member.id, 0);
@@ -160,12 +161,12 @@ export function buildLedger(snapshot: Snapshot): Ledger {
     a.occurredOn === b.occurredOn ? (a.id < b.id ? -1 : 1) : (a.occurredOn < b.occurredOn ? -1 : 1),
   )) {
     const shares = shareMap(expense, members);
-    if (!members.some((member) => member.id === expense.paidByMemberId) ||
-        [...shares].some(([id, value]) => !members.some((member) => member.id === id) || !Number.isSafeInteger(value) || value < 0) ||
+    if (!memberById.has(expense.paidByMemberId) ||
+        [...shares].some(([id, value]) => !memberById.has(id) || !Number.isSafeInteger(value) || value < 0) ||
         [...shares.values()].reduce((sum, value) => sum + value, 0) !== expense.totalPaise) {
       throw new Error(`Invalid allocation for "${expense.title}"`);
     }
-    const payer = members.find((m) => m.id === expense.paidByMemberId);
+    const payer = memberById.get(expense.paidByMemberId);
     const paidByName = payer ? payer.name : "Someone who left";
 
     paid.set(expense.paidByMemberId, (paid.get(expense.paidByMemberId) ?? 0) + expense.totalPaise);
@@ -173,7 +174,7 @@ export function buildLedger(snapshot: Snapshot): Ledger {
     const participants = [...shares.entries()]
       .map(([memberId, paise]) => ({
         memberId,
-        name: members.find((m) => m.id === memberId)?.name ?? "Unknown",
+        name: memberById.get(memberId)?.name ?? "Unknown",
         paise,
       }))
       .sort((a, b) => b.paise - a.paise || (a.memberId < b.memberId ? -1 : 1));
@@ -236,9 +237,9 @@ export function buildLedger(snapshot: Snapshot): Ledger {
     settlement: plan.payments
       .map((transfer) => ({
         fromMemberId: transfer.from,
-        fromName: members.find((m) => m.id === transfer.from)?.name ?? "Unknown",
+        fromName: memberById.get(transfer.from)?.name ?? "Unknown",
         toMemberId: transfer.to,
-        toName: members.find((m) => m.id === transfer.to)?.name ?? "Unknown",
+        toName: memberById.get(transfer.to)?.name ?? "Unknown",
         paise: transfer.paise,
       }))
       .filter((transfer) => transfer.paise > 0),

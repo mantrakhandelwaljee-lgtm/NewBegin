@@ -77,9 +77,7 @@ export function Field({
   return (
     <div className="col" style={{ gap: 5 }}>
       <div className="field">
-        <label className="label" htmlFor={htmlFor}>
-          {label}
-        </label>
+        {htmlFor ? <label className="label" htmlFor={htmlFor}>{label}</label> : <span className="label">{label}</span>}
         {children}
       </div>
       {hint ? <p className="tiny muted">{hint}</p> : null}
@@ -92,7 +90,7 @@ export function Toast({ message, onDone }: { message: string | null; onDone: () 
     if (!message) return;
     const timer = setTimeout(onDone, 4200);
     return () => clearTimeout(timer);
-  }, [message, onDone, message]);
+  }, [message, onDone]);
 
   if (!message) return null;
   return (
@@ -114,20 +112,48 @@ export function Sheet({
   children: React.ReactNode;
 }) {
   const [mounted, setMounted] = useState(false);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
+  // Capture the trigger before portal children with autoFocus are mounted.
+  if (open && !wasOpen.current && typeof document !== "undefined") {
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+  wasOpen.current = open;
+  onCloseRef.current = onClose;
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !mounted) return;
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    const previousOverflow = document.body.style.overflow;
+    const focusable = () => Array.from(sheet.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )).filter((element) => element.getClientRects().length > 0);
+    (focusable()[0] ?? sheet).focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") onCloseRef.current();
+      if (event.key !== "Tab") return;
+      const elements = focusable();
+      const first = elements[0];
+      const last = elements[elements.length - 1];
+      if (!first || !last) { event.preventDefault(); sheet.focus(); }
+      else if (event.shiftKey && (document.activeElement === first || !sheet.contains(document.activeElement))) {
+        event.preventDefault(); last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !sheet.contains(document.activeElement))) {
+        event.preventDefault(); first.focus();
+      }
     };
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
+      document.body.style.overflow = previousOverflow;
+      if (previousFocusRef.current?.isConnected) previousFocusRef.current.focus();
     };
-  }, [open, onClose]);
+  }, [open, mounted]);
 
   if (!open || !mounted) return null;
   // Portalled to <body>: an animated ancestor must never become the containing block
@@ -135,10 +161,12 @@ export function Sheet({
   return createPortal(
     <div className="sheet-backdrop" onClick={onClose} role="presentation">
       <div
+        ref={sheetRef}
         className="sheet"
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="sheet-head">

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { MoneyError } from "./money";
 import { ApiError } from "./errors";
-import { SESSION_COOKIE, decodeSession, encodeSession, newSessionKey } from "./session";
+import { SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, decodeSession, encodeSession, newSessionKey } from "./session";
 
 export function sessionKeyOf(req: NextRequest): string | null {
   return decodeSession(req.cookies.get(SESSION_COOKIE)?.value)?.key ?? null;
@@ -26,7 +26,7 @@ export function jsonResponse(data: unknown, status = 200, sessionKey?: string): 
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
       path: "/",
-      maxAge: 60 * 60 * 24 * 30,
+      maxAge: SESSION_MAX_AGE_SECONDS,
     });
   }
   return response;

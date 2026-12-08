@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api, ClientError } from "@/lib/client";
 import type { ViewerSnapshot } from "@/lib/types";
@@ -36,6 +36,8 @@ function initials(name: string): string {
 export default function TripView({ code }: { code: string }) {
   const [data, setData] = useState<ViewerSnapshot | null>(null);
   const [missing, setMissing] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const requestNumber = useRef(0);
   const [tab, setTab] = useState<Tab>("route");
   const [toast, setToast] = useState<string | null>(null);
   const [showActivity, setShowActivity] = useState(false);
@@ -51,12 +53,17 @@ export default function TripView({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
+    const request = ++requestNumber.current;
     try {
       const snapshot = await api<ViewerSnapshot>(`/api/trips/${code}`);
+      if (request !== requestNumber.current) return;
       setData(snapshot);
       setMissing(false);
+      setLoadError(false);
     } catch (caught) {
+      if (request !== requestNumber.current) return;
       if (caught instanceof ClientError && caught.status === 404) setMissing(true);
+      else setLoadError(true);
     }
   }, [code]);
 
@@ -65,16 +72,20 @@ export default function TripView({ code }: { code: string }) {
   }, [code]);
 
   useEffect(() => {
-    load();
-    const timer = setInterval(() => {
-      if (!document.hidden) load();
-    }, 2500);
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      if (!document.hidden) await load();
+      if (!stopped) timer = setTimeout(poll, 2500);
+    };
+    poll();
     const onVisible = () => {
       if (!document.hidden) load();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      clearInterval(timer);
+      requestNumber.current++;
+      clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load]);
@@ -140,6 +151,15 @@ export default function TripView({ code }: { code: string }) {
   }
 
   if (!data) {
+    if (loadError) return (
+      <main className="wrap">
+        <div className="card" role="alert">
+          <h1>Could not load this trip</h1>
+          <p className="muted">Check your connection and try again.</p>
+          <button type="button" className="btn btn-primary" onClick={() => load()}>Try again</button>
+        </div>
+      </main>
+    );
     return (
       <main className="wrap">
         <div className="stack" style={{ marginTop: 34 }}>
@@ -244,6 +264,7 @@ export default function TripView({ code }: { code: string }) {
 
   return (
     <div className="app">
+      {loadError ? <div className="wrap" role="status">Could not refresh. Showing the last loaded trip; retrying automatically.</div> : null}
       {data.trip.isDemo ? (
         <div className="demo-bar">
           <div className="wrap demo-bar-inner">
@@ -375,9 +396,25 @@ export default function TripView({ code }: { code: string }) {
           <button
             key={id}
             role="tab"
+            id={`tab-${id}`}
+            aria-controls="trip-panel"
+            tabIndex={tab === id ? 0 : -1}
             type="button"
             className="tab"
             aria-selected={tab === id}
+            onKeyDown={(event) => {
+              const index = TAB_ORDER.findIndex(([item]) => item === id);
+              let next = index;
+              if (event.key === "ArrowRight") next = (index + 1) % TAB_ORDER.length;
+              else if (event.key === "ArrowLeft") next = (index + TAB_ORDER.length - 1) % TAB_ORDER.length;
+              else if (event.key === "Home") next = 0;
+              else if (event.key === "End") next = TAB_ORDER.length - 1;
+              else return;
+              event.preventDefault();
+              const nextTab = TAB_ORDER[next][0];
+              setTab(nextTab);
+              document.getElementById(`tab-${nextTab}`)?.focus();
+            }}
             onClick={() => {
               setTab(id);
               window.scrollTo({ top: 0, behavior: "smooth" });
@@ -389,7 +426,7 @@ export default function TripView({ code }: { code: string }) {
       </nav>
 
       <main className="wrap" style={{ paddingTop: 0 }}>
-        <div className="tab-panel" key={tab}>
+        <div className="tab-panel" key={tab} id="trip-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
           {tab === "route" ? <RouteTab data={data} mutate={mutate} onToast={setToast} /> : null}
           {tab === "expenses" ? <ExpensesTab data={data} mutate={mutate} onToast={setToast} /> : null}
           {tab === "balances" ? <BalancesTab data={data} mutate={mutate} onToast={setToast} /> : null}
