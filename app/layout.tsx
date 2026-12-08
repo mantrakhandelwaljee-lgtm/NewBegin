@@ -41,6 +41,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="preload" href="/fonts/fraunces.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
       </head>
       <body>
+        <a className="skip-link" href="#main-content">Skip to main content</a>
         <div className="aurora" aria-hidden>
           <span />
           <span />

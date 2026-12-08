@@ -4,7 +4,7 @@ import PhotoField, { PhotoImage } from "./PhotoField";
 import { photoUrl, stopPlace } from "@/lib/photo-url";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { MODES, type Mode, type Stop } from "@/lib/types";
 import Icon from "./icons";
 import { usePlacePreview } from "./usePlacePreview";
@@ -369,7 +369,7 @@ function StopSheet({
             htmlFor="after-stop"
             hint="Pick a stop to place this one in the middle of the route."
           >
-            <select id="after-stop" className="select" value={afterId} onChange={(event) => setAfterId(event.target.value)}>
+            <select id="after-stop" aria-describedby="after-stop-hint" className="select" value={afterId} onChange={(event) => setAfterId(event.target.value)}>
               <option value="">At the end, before the destination</option>
               {stops.slice(0, -1).map((row) => (
                 <option key={row.id} value={row.id}>
@@ -420,7 +420,7 @@ function StopSheet({
 
         <Field label="Notes" htmlFor="stop-note" hint="Where you are staying, what to see, anything the group needs.">
           <textarea
-            id="stop-note"
+            id="stop-note" aria-describedby="stop-note-hint"
             className="textarea"
             rows={3}
             value={note}

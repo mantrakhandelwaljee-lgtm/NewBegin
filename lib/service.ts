@@ -1,47 +1,33 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  randomBytes,
-  randomInt,
-  randomUUID,
-  scryptSync,
-  timingSafeEqual,
-} from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
+import { openPin, pinFields, pinMatches, requirePin } from "./member-pin";
 import { buildLedger, activeOn, resolveParticipants } from "./ledger";
-import { today } from "./dates";
+import { isDay, today } from "./dates";
 import { cleanPhoto } from "./photo";
 import type { PhotoKind } from "./photo-url";
 import type { PhotoWrite } from "./store/repo";
-import { parsePaise } from "./money";
+import { formatPaise } from "./money";
+import { cleanName, cleanText } from "./text-input";
+import { buildExpensePayload, type ExpenseInput } from "./expense-input";
 import { buildDemo } from "./seed";
 import { conflict, badRequest, forbidden, notFound, ApiError } from "./errors";
 import type { Repo } from "./store";
 import type {
-  Audience,
-  Category,
   Day,
-  Expense,
   ExpenseWithLinks,
   Member,
   Mode,
   Snapshot,
-  SplitMode,
   ViewerSnapshot,
   Stop,
   Trip,
 } from "./types";
-import { CATEGORIES, MODES } from "./types";
+import { MODES } from "./types";
+
+export type { ExpenseInput } from "./expense-input";
+export { openPin, PIN_RE } from "./member-pin";
+export { isDay, today };
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-export { today };
-export function isDay(value: unknown): value is Day {
-  if (typeof value !== "string" || !DAY_PATTERN.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
-}
-
 function cleanCurrency(value: unknown): string {
   const currency = String(value).toUpperCase();
   if (!["INR", "USD", "EUR", "GBP", "AED", "SGD"].includes(currency)) throw badRequest("Choose a supported trip currency");
@@ -52,20 +38,6 @@ function newCode(): string {
   let code = "";
   for (let i = 0; i < 6; i += 1) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
   return code;
-}
-
-function cleanName(raw: unknown, label = "name"): string {
-  const name = String(raw ?? "").trim().replace(/\s+/g, " ");
-  if (name.length < 1) throw badRequest(`Please enter a ${label}`);
-  if (name.length > 40) throw badRequest(`That ${label} is too long`);
-  return name;
-}
-
-function cleanText(raw: unknown, max = 400): string | null {
-  if (raw === null || raw === undefined) return null;
-  const text = String(raw).trim();
-  if (!text) return null;
-  return text.slice(0, max);
 }
 
 async function getSnapshotUnlocked(repo: Repo, code: string): Promise<Snapshot | null> {
@@ -161,7 +133,7 @@ export async function createTrip(repo: Repo, input: CreateTripInput, sessionKey:
     joinedAt: new Date().toISOString(),
     leftDay: null,
     upiId: null,
-    ...pinFields(trip.id, cleanName(input.adminName), input.adminPin ?? String(randomInt(1000, 10000))),
+    ...await pinFields(trip.id, cleanName(input.adminName), input.adminPin ?? String(randomInt(1000, 10000))),
     failedPins: 0,
     lockedUntil: null,
     role: "admin",
@@ -187,12 +159,6 @@ export async function createTrip(repo: Repo, input: CreateTripInput, sessionKey:
   return { trip, member: publicMember(admin) };
 }
 
-function requirePin(value: unknown): string {
-  const pin = String(value ?? "").trim();
-  if (!PIN_RE.test(pin)) throw badRequest("Your PIN has to be 4 digits");
-  return pin;
-}
-
 async function joinTripUnlocked(
   repo: Repo,
   code: string,
@@ -216,7 +182,7 @@ async function joinTripUnlocked(
   );
 
   // Signed in, and the credentials name the same person: nothing to do.
-  if (existing && existing.id === sameName?.id && pinMatches(existing, trip.id, name, pin)) {
+  if (existing && existing.id === sameName?.id && await pinMatches(existing, trip.id, name, pin)) {
     return { trip, member: publicMember(existing), rejoined: false, switched: false };
   }
 
@@ -226,7 +192,7 @@ async function joinTripUnlocked(
 
   if (sameName) {
     await assertNotLocked(sameName);
-    if (sameName.pinHash && !pinMatches(sameName, trip.id, name, pin)) {
+    if (sameName.pinHash && !await pinMatches(sameName, trip.id, name, pin)) {
       await noteFailedPin(repo, sameName);
       throw new ApiError(409, "That name is already on this trip and the PIN does not match", { persistAttempt: true });
     }
@@ -238,7 +204,7 @@ async function joinTripUnlocked(
     const linked = await repo.updateMember(sameName.id, {
       altKeys: [...(sameName.altKeys ?? []), sessionKey].slice(-8),
       // a member with no PIN (demo data, pre-PIN trips) claims it now
-      ...(sameName.pinHash ? {} : pinFields(trip.id, name, pin)),
+      ...(sameName.pinHash ? {} : await pinFields(trip.id, name, pin)),
     });
     if (!linked) throw new ApiError(409, "Could not rejoin — try again");
     const member = (await repo.memberById(sameName.id))!;
@@ -263,7 +229,7 @@ async function joinTripUnlocked(
     joinedAt: new Date().toISOString(),
     leftDay: null,
     upiId: null,
-    ...pinFields(trip.id, name, pin),
+    ...await pinFields(trip.id, name, pin),
     failedPins: 0,
     lockedUntil: null,
     role: "member",
@@ -409,49 +375,6 @@ export function money(paise: number): string {
   return `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 }
 
-export const PIN_RE = /^\d{4}$/;
-
-/**
- * The hash verifies a rejoin; this sealed copy lets the owner see their own PIN again.
- * AES-GCM keeps a database dump from handing out everyone's rejoin token.
- */
-const PIN_KEY = scryptSync(process.env.SESSION_SECRET ?? "tripsplit-dev-pin", "tripsplit-pin-v1", 32);
-
-function sealPin(pin: string): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", PIN_KEY, iv);
-  const body = Buffer.concat([cipher.update(pin, "utf8"), cipher.final()]);
-  return [iv, cipher.getAuthTag(), body].map((part) => part.toString("base64")).join(".");
-}
-
-export function openPin(sealed: string | null | undefined): string | null {
-  if (!sealed) return null;
-  try {
-    const [iv, tag, body] = sealed.split(".").map((part) => Buffer.from(part, "base64"));
-    const decipher = createDecipheriv("aes-256-gcm", PIN_KEY, iv);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8");
-  } catch {
-    return null;
-  }
-}
-
-function hashPin(tripId: string, name: string, pin: string): string {
-  return scryptSync(pin, `${tripId}|${name.trim().toLowerCase()}`, 32).toString("hex");
-}
-
-function pinFields(tripId: string, name: string, pin: string) {
-  const clean = requirePin(pin);
-  return { pinHash: hashPin(tripId, name, clean), pinSealed: sealPin(clean) };
-}
-
-function pinMatches(member: Member, tripId: string, name: string, pin: string): boolean {
-  if (!member.pinHash) return false;
-  const candidate = Buffer.from(hashPin(tripId, name, pin), "hex");
-  const stored = Buffer.from(member.pinHash, "hex");
-  return candidate.length === stored.length && timingSafeEqual(candidate, stored);
-}
-
 /** Public member fields exclude every credential and PIN limiter field. */
 export function publicMember<T extends Member>(member: T): T {
   const {
@@ -501,7 +424,7 @@ async function patchMemberUnlocked(repo: Repo, code: string, sessionKey: string,
       throw badRequest("That name is already on this trip");
     }
     const pin = openPin(target.pinSealed);
-    if (pin) Object.assign(next, pinFields(trip.id, next.name, pin));
+    if (pin) Object.assign(next, await pinFields(trip.id, next.name, pin));
   }
   if (patch.leftDay !== undefined) {
     if (patch.leftDay !== null && !isDay(patch.leftDay)) throw badRequest("Invalid leave date");
@@ -722,165 +645,6 @@ async function reorderStopsUnlocked(repo: Repo, code: string, sessionKey: string
   return syncRoute(repo, trip.id);
 }
 
-export interface ExpenseInput {
-  photo?: string | null;
-  title: string;
-  category: Category;
-  amount: string | number;
-  occurredOn: Day;
-  occurredAt?: string | null;
-  paidByMemberId: string;
-  splitMode?: SplitMode;
-  audience?: Audience;
-  participantIds?: string[];
-  exactAmounts?: Record<string, string | number>;
-  /** shares-mode weights per member, e.g. { m1: 2, m2: 1 } */
-  shareWeights?: Record<string, string | number>;
-  isFixed?: boolean;
-  note?: string | null;
-}
-
-function buildExpensePayload(
-  members: Member[],
-  input: ExpenseInput,
-): { payload: Omit<Expense, "id" | "tripId" | "version" | "createdAt">; participants: ExpenseWithLinks["participants"] } {
-  const title = cleanName(input.title, "title");
-  if (!CATEGORIES.some((category) => category.id === input.category)) throw badRequest("Pick a category");
-  if (!isDay(input.occurredOn)) throw badRequest("Pick a valid expense date");
-
-  let occurredAt: string | null = null;
-  if (input.occurredAt != null && input.occurredAt !== "") {
-    if (typeof input.occurredAt !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(input.occurredAt) ||
-        !Number.isFinite(Date.parse(input.occurredAt))) throw badRequest("Pick a valid expense time");
-    occurredAt = new Date(input.occurredAt).toISOString();
-    const tripDay = new Intl.DateTimeFormat("en-CA", { timeZone: process.env.APP_TZ || "Asia/Kolkata" }).format(new Date(occurredAt));
-    if (tripDay !== input.occurredOn) throw badRequest("Expense time must fall on its date in the trip timezone");
-  }
-
-  let totalPaise: number;
-  try { totalPaise = parsePaise(input.amount); } catch (error) {
-    throw badRequest(error instanceof Error ? error.message : "Invalid amount");
-  }
-  if (totalPaise > 2_147_483_647) throw badRequest("Amount exceeds the database limit");
-  if (totalPaise <= 0) throw badRequest("An expense has to be more than zero");
-
-  const payer = members.find((member) => member.id === input.paidByMemberId);
-  if (!payer) throw badRequest("Who paid? Pick a member of this trip");
-
-  const splitMode: SplitMode =
-    input.splitMode === "exact" ? "exact" : input.splitMode === "shares" ? "shares" : "equal";
-  const known = new Map(members.map((member) => [member.id, member]));
-
-  if (splitMode === "exact") {
-    const rows = Object.entries(input.exactAmounts ?? {})
-      .filter(([, value]) => value !== "" && value !== null && value !== undefined)
-      .map(([memberId, value]) => {
-        if (!known.has(memberId)) throw badRequest("Exact split includes someone outside the trip");
-        const paise = parsePaise(value as string | number);
-        if (paise < 0) throw badRequest("Shares cannot be negative");
-        return { memberId, paise };
-      })
-      .filter((row) => row.paise > 0);
-    const sum = rows.reduce((total, row) => total + row.paise, 0);
-    if (rows.length < 1) throw badRequest("Exact split needs at least one person");
-    if (sum !== totalPaise) {
-      throw badRequest(`Exact shares add up to ₹${(sum / 100).toFixed(2)}, not ₹${(totalPaise / 100).toFixed(2)}`);
-    }
-    return {
-      payload: {
-        title,
-        category: input.category,
-        totalPaise,
-        occurredOn: input.occurredOn,
-        occurredAt,
-        paidByMemberId: input.paidByMemberId,
-        splitMode,
-        audience: "explicit",
-        isFixed: Boolean(input.isFixed),
-        note: cleanText(input.note),
-      },
-      participants: rows.map((row) => ({
-        id: randomUUID(),
-        expenseId: "",
-        memberId: row.memberId,
-        paise: row.paise,
-        weight: 1,
-        role: "include" as const,
-      })),
-    };
-  }
-
-  if (splitMode === "shares") {
-    const rows = Object.entries(input.shareWeights ?? {})
-      .map(([memberId, value]) => {
-        if (!known.has(memberId)) throw badRequest("Weighted split includes someone outside the trip");
-        const weight = Number(value);
-        if (!Number.isSafeInteger(weight) || weight < 0 || weight > 1_000_000) throw badRequest("Weights must be whole numbers");
-        return { memberId, weight };
-      })
-      .filter((row) => row.weight > 0);
-    if (rows.length < 1) throw badRequest("Give at least one person a share");
-    return {
-      payload: {
-        title,
-        category: input.category,
-        totalPaise,
-        occurredOn: input.occurredOn,
-        occurredAt,
-        paidByMemberId: input.paidByMemberId,
-        splitMode,
-        audience: "explicit",
-        isFixed: Boolean(input.isFixed),
-        note: cleanText(input.note),
-      },
-      participants: rows.map((row) => ({
-        id: randomUUID(),
-        expenseId: "",
-        memberId: row.memberId,
-        paise: null,
-        weight: row.weight,
-        role: "include" as const,
-      })),
-    };
-  }
-
-  const participants = [...new Set(input.participantIds ?? [])];
-  for (const memberId of participants) {
-    if (!known.has(memberId)) throw badRequest("Split includes someone outside the trip");
-  }
-  const audience: Audience = input.audience === "explicit" || input.isFixed ? "explicit" : "auto";
-  if (input.isFixed && input.audience !== "explicit") {
-    for (const person of members) if (activeOn(person, input.occurredOn, occurredAt) && !participants.includes(person.id)) participants.push(person.id);
-  }
-  if (audience === "explicit" && participants.length < 1) {
-    throw badRequest("Choose at least one person for this split");
-  }
-
-  return {
-    payload: {
-      title,
-      category: input.category,
-      totalPaise,
-      occurredOn: input.occurredOn,
-      occurredAt,
-      paidByMemberId: input.paidByMemberId,
-      splitMode,
-      audience,
-      isFixed: Boolean(input.isFixed),
-      note: cleanText(input.note),
-    },
-    participants: participants.map((memberId) => ({
-      id: randomUUID(),
-      expenseId: "",
-      memberId,
-      paise: null,
-      weight: 1,
-      role: "include" as "include" | "exclude",
-    })),
-  };
-}
-
 function validateAudience(trip: Trip, actor: Member, members: Member[], expense: ExpenseWithLinks) {
   const chosen = resolveParticipants(expense, members);
   if (!chosen.length) throw badRequest("No one was active on this date. Select participants explicitly.");
@@ -891,7 +655,7 @@ async function addExpenseUnlocked(repo: Repo, code: string, sessionKey: string, 
   const { trip, member } = await requireMember(repo, code, sessionKey);
   requireOpen(trip);
   const members = await repo.members(trip.id);
-  const { payload, participants } = buildExpensePayload(members, input);
+  const { payload, participants } = buildExpensePayload(trip.currency, members, input);
   const expenseId = randomUUID();
   const expense = {
     ...payload,
@@ -902,7 +666,7 @@ async function addExpenseUnlocked(repo: Repo, code: string, sessionKey: string, 
   };
   validateAudience(trip, member, members, { ...expense, participants });
   await repo.insertExpense({ ...expense, photo: await cleanPhoto(input.photo) }, participants.map((row) => ({ ...row, expenseId })));
-  await logActivity(repo, trip, member, "expense", `added ${expense.title} · ${money(expense.totalPaise)}`);
+  await logActivity(repo, trip, member, "expense", `added ${expense.title} · ${formatPaise(expense.totalPaise, trip.currency)}`);
   return (await repo.expenses(trip.id)).find((row) => row.id === expenseId)!;
 }
 
@@ -921,7 +685,7 @@ async function patchExpenseUnlocked(
 
   const members = await repo.members(trip.id);
   // Older clients omit this field. Preserve a stored instant when editing.
-  const { payload, participants } = buildExpensePayload(members, {
+  const { payload, participants } = buildExpensePayload(trip.currency, members, {
     ...input, occurredAt: input.occurredAt === undefined ? existing.occurredAt : input.occurredAt,
   });
 
@@ -936,7 +700,7 @@ async function patchExpenseUnlocked(
     const fresh = (await repo.expenses(trip.id)).find((row) => row.id === expenseId);
     throw conflict(fresh?.version ?? existing.version);
   }
-  await logActivity(repo, trip, member, "expense", `edited ${payload.title} · ${money(payload.totalPaise)}`);
+  await logActivity(repo, trip, member, "expense", `edited ${payload.title} · ${formatPaise(payload.totalPaise, trip.currency)}`);
   return (await repo.expenses(trip.id)).find((row) => row.id === expenseId)!;
 }
 
@@ -963,7 +727,7 @@ export async function cloneDemo(repo: Repo, sessionKey: string, rawName?: string
 
   // every demo trip uses the same PIN, so "log out and come back" is a known secret
   const demoPin = "1234";
-  const members: Member[] = demo.members.map((member) => {
+  const members: Member[] = await Promise.all(demo.members.map(async (member) => {
     const isAdmin = member.id === "m_aman";
     const name = isAdmin && rawName ? cleanName(rawName, "name") : member.name;
     return {
@@ -973,10 +737,10 @@ export async function cloneDemo(repo: Repo, sessionKey: string, rawName?: string
       anonKey: isAdmin ? sessionKey : "",
       name,
       upiId: "example@upi",
-      ...(isAdmin ? pinFields(tripId, name, demoPin) : {}),
+      ...(isAdmin ? await pinFields(tripId, name, demoPin) : {}),
       version: 1,
     };
-  });
+  }));
 
   const trip: Trip = {
     ...demo.trip,
@@ -1013,7 +777,7 @@ export async function cloneDemo(repo: Repo, sessionKey: string, rawName?: string
  * What a stranger who holds the code may see: who is on the trip, and nothing about money.
  * The join screen needs the names and the count; expenses, balances and UPI ids are private.
  */
-export function outsiderView(snapshot: Snapshot): ViewerSnapshot {
+export function outsiderView(snapshot: Pick<Snapshot, "members" | "trip">): ViewerSnapshot {
   const members = snapshot.members.map((member) => ({
     id: member.id,
     tripId: member.tripId,
@@ -1071,6 +835,19 @@ function tripWork<Args extends unknown[], Result>(
     return outcome.value as Result;
   };
 }
+/** Authorize from the same locked roster used to build the response. */
+export const readTripView = tripWork(async (repo: Repo, code: string, key: string | null) => {
+  const trip = await repo.tripByCode(code);
+  if (!trip) throw notFound("That trip link does not exist");
+  const members = await repo.members(trip.id);
+  const me = key ? members.find((person) => person.anonKey === key || person.altKeys?.includes(key)) : null;
+  if (!me) return outsiderView({ trip, members });
+  const [stops, expenses, activity] = await Promise.all([
+    repo.stops(trip.id), repo.expenses(trip.id), repo.activity(trip.id, 60),
+  ]);
+  return { ...withLedger({ trip, members, stops, expenses }, me), activity };
+});
+
 export const getSnapshot = tripWork(getSnapshotUnlocked);
 export const joinTrip = tripWork(joinTripUnlocked);
 export const patchTrip = tripWork(patchTripUnlocked);

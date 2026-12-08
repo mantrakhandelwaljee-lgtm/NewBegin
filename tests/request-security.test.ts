@@ -66,3 +66,12 @@ it("remote database TLS verifies certificates and cannot be disabled by URL subs
     assert.deepEqual(databaseTls(`postgres://user:password@${host}/db`, "true"), { rejectUnauthorized: true });
   }
 });
+
+it("bounds JSON bodies even when the request has no length header", async () => {
+  const body = JSON.stringify({ note: "a".repeat(2 * 1024 * 1024) });
+  const request = new NextRequest("https://tripsplit.example/api/trips", {
+    method: "POST", headers: { "content-type": "application/json" }, body,
+  });
+  assert.equal(request.headers.get("content-length"), null);
+  await assert.rejects(readJson(request), { status: 413 });
+});

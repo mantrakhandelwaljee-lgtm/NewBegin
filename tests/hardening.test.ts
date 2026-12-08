@@ -205,3 +205,28 @@ it("rejects a departure that would leave an automatic expense with no participan
   assert.equal((await repo.memberById(riya.id))!.leftDay, null);
   assert.equal(buildLedger(await service.snapshotByCode(repo, code)).totalPaise, 1000);
 });
+
+it("serves a join preview without reading private trip data", async () => {
+  const { repo, code } = await fixture();
+  const unexpected = async (): Promise<never> => { throw new Error("private data read"); };
+  repo.expenses = repo.stops = repo.activity = unexpected;
+  for (const key of [null, "unrelated-device"]) {
+    const view = await service.readTripView(repo, code, key);
+    assert.equal(view.members.length, 2);
+    assert.equal(view.me, null);
+    assert.deepEqual(view.expenses, []);
+    assert.equal(view.ledger.totalPaise, 0);
+  }
+});
+
+it("uses the trip currency in expense history and exact-split feedback", async () => {
+  const { repo, code, member } = await fixture();
+  await service.patchTrip(repo, code, "admin-secret", { currency: "USD" });
+  const bill = { title: "Lunch", category: "food" as const, amount: "10", occurredOn: "2026-01-02", paidByMemberId: member.id };
+  await service.addExpense(repo, code, "admin-secret", bill);
+  const history = await repo.activity(member.tripId);
+  assert.ok(history.some((entry) => entry.summary.includes("Lunch · $10")));
+  await assert.rejects(service.addExpense(repo, code, "admin-secret", {
+    ...bill, splitMode: "exact", exactAmounts: { [member.id]: "9" },
+  }), /\$9, not \$10/);
+});

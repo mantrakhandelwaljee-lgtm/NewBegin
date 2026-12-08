@@ -49,16 +49,38 @@ export async function route<T>(fn: () => Promise<T>, sessionKey?: string): Promi
   }
 }
 
+// Leaves room for the largest supported base64 photo plus the expense fields.
+const MAX_JSON_BYTES = 2 * 1024 * 1024;
+
 export async function readJson<T>(req: NextRequest): Promise<T> {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get("content-type")?.trim() ?? "")) {
     throw new ApiError(415, "Send this request as application/json");
   }
+  const tooLarge = () => new ApiError(413, "This request is too large");
+  if (Number(req.headers.get("content-length")) > MAX_JSON_BYTES) throw tooLarge();
+  const reader = req.body?.getReader();
+  if (!reader) throw new ApiError(400, "Invalid request body");
   try {
-    const value: unknown = await req.json();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_JSON_BYTES) {
+        void reader.cancel().catch(() => {});
+        throw tooLarge();
+      }
+      chunks.push(value);
+    }
+    const value: unknown = JSON.parse(new TextDecoder().decode(Buffer.concat(chunks, size)));
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected an object");
     return value as T;
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
     throw new ApiError(400, "Invalid request body");
+  } finally {
+    reader.releaseLock();
   }
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CATEGORIES, type Category, type ExpenseWithLinks, type Member, type SplitMode } from "@/lib/types";
+import { CATEGORIES, type Category, type ExpenseWithLinks, type SplitMode } from "@/lib/types";
 import { activeOn, bySeniority, splitEqual, splitShares } from "@/lib/ledger";
 import { formatPaise, parsePaise } from "@/lib/money";
 import { Empty, Field, Sheet } from "./ui";
@@ -397,7 +397,7 @@ function ExpenseSheet({
         <div className="row" style={{ gap: 10 }}>
           <Field label="Date" htmlFor="expense-date" hint="The calendar day in the trip timezone.">
             <input
-              id="expense-date"
+              id="expense-date" aria-describedby="expense-date-hint"
               className="input"
               type="date"
               value={occurredOn}
@@ -423,7 +423,7 @@ function ExpenseSheet({
         </div>
 
         <Field label="Date and time (optional)" htmlFor="expense-time" hint="Uses your device's time zone. Clear it to split by calendar day.">
-          <input id="expense-time" className="input" type="datetime-local" step="0.001" value={occurredTime} onInput={(event) => setOccurredTime(event.currentTarget.value)} />
+          <input id="expense-time" aria-describedby="expense-time-hint" className="input" type="datetime-local" step="0.001" value={occurredTime} onInput={(event) => setOccurredTime(event.currentTarget.value)} />
         </Field>
 
         <Field label="Who paid?">

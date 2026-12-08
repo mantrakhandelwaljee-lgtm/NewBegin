@@ -12,7 +12,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Prepare disposable PostgreSQL database
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER"
+          sudo -u postgres createdb --owner="$USER" tripsplit_local_check
       - run: npm run check
+        env:
+          TRIPSPLIT_TEST_POSTGRES: "1"
       - name: Two-user browser checks
         run: |
           npm run dev > /tmp/tripsplit-next.log 2>&1 &

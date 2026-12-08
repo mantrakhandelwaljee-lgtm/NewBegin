@@ -7,4 +7,10 @@
 
 Each stop or expense can have one JPEG, PNG, or WebP image. The browser resizes files up to 15 MB; the server validates and saves a bounded JPEG without source metadata. Private images are served to signed-in trip members only and are fetched separately from polling updates.
 
-**Deployment:** Run `npm run db:push` with the database-owner connection before deploying this branch. The idempotent schema adds nullable photo columns to stops and expenses. No external image storage or credentials are needed.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4bd2cf950bf9c3decb7b981b1ed65400949c4554216ec4cc310315aca636922b -->
+
+**Deployment:** Run `npm run db:push` with the database-owner connection before enabling uploads. Existing trips can still open while the migration is pending. The app checks again on upload, so no restart is required after the nullable photo columns have been added. No external image storage or credentials are needed.
+
+<!-- /coderabbit-ai-generated:v1 -->

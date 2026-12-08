@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type * as Leaflet from "leaflet";
 import { MODES, type Stop } from "@/lib/types";
 import { directionsUrl, flagGroups, mapSearchUrl, mapSegments, type LocatedStop } from "@/lib/route-map";

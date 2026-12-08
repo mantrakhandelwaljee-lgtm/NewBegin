@@ -47,7 +47,7 @@ export default function PhotoField({ id, label, current, sample, value, onChange
   return (
     <Field label={label} htmlFor={id} hint="JPEG, PNG or WebP up to 15 MB. Visible to trip members.">
       {src ? <PhotoImage src={src} alt={!current && value == null ? "Sample place illustration" : label} className="photo-edit-preview" /> : null}
-      <input id={id} className="input photo-picker" type="file" accept="image/jpeg,image/png,image/webp"
+      <input id={id} aria-describedby={`${id}-hint`} className="input photo-picker" type="file" accept="image/jpeg,image/png,image/webp"
         disabled={disabled || preparing} onChange={async (event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = "";

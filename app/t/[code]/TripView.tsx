@@ -127,7 +127,7 @@ export default function TripView({ code }: { code: string }) {
 
   if (missing) {
     return (
-      <main className="wrap">
+      <main id="main-content" tabIndex={-1} className="wrap">
         <div className="row-between" style={{ marginBottom: 22 }}>
           <Link href="/" className="wordmark" aria-label="TripSplit home">
             Trip<em>Split</em>
@@ -154,7 +154,7 @@ export default function TripView({ code }: { code: string }) {
 
   if (!data) {
     if (loadError) return (
-      <main className="wrap">
+      <main id="main-content" tabIndex={-1} className="wrap">
         <div className="card" role="alert">
           <h1>Could not load this trip</h1>
           <p className="muted">Check your connection and try again.</p>
@@ -163,7 +163,7 @@ export default function TripView({ code }: { code: string }) {
       </main>
     );
     return (
-      <main className="wrap">
+      <main id="main-content" tabIndex={-1} className="wrap">
         <div className="stack" style={{ marginTop: 34 }}>
           <div className="skeleton" style={{ width: "42%", height: 26 }} />
           <div className="skeleton" style={{ width: "72%" }} />
@@ -176,7 +176,7 @@ export default function TripView({ code }: { code: string }) {
 
   if (!data.me) {
     return (
-      <main className="wrap">
+      <main id="main-content" tabIndex={-1} className="wrap">
         <div className="row-between" style={{ marginBottom: 26 }}>
           <span className="wordmark">
             Trip<em>Split</em>
@@ -427,7 +427,7 @@ export default function TripView({ code }: { code: string }) {
         ))}
       </nav>
 
-      <main className="wrap" style={{ paddingTop: 0 }}>
+      <main id="main-content" tabIndex={-1} className="wrap" style={{ paddingTop: 0 }}>
         <div className="tab-panel" key={tab} id="trip-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
           {tab === "route" ? <RouteTab data={data} mutate={mutate} onToast={setToast} /> : null}
           {tab === "expenses" ? <ExpensesTab data={data} mutate={mutate} onToast={setToast} /> : null}

@@ -22,3 +22,11 @@ export function shortDay(day: Day): string {
     new Date(`${day}T00:00:00Z`),
   );
 }
+
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isDay(value: unknown): value is Day {
+  if (typeof value !== "string" || !DAY_PATTERN.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}

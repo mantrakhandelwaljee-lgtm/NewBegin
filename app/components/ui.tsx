@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatPaise } from "@/lib/money";
 import Icon, { type IconName } from "./icons";
@@ -74,13 +74,16 @@ export function Field({
   children: React.ReactNode;
   htmlFor?: string;
 }) {
+  const labelId = useId();
+  const hintId = `${htmlFor ?? labelId}-hint`;
   return (
-    <div className="col" style={{ gap: 5 }}>
+    <div className="col" style={{ gap: 5 }} role={htmlFor ? undefined : "group"}
+      aria-labelledby={htmlFor ? undefined : labelId} aria-describedby={!htmlFor && hint ? hintId : undefined}>
       <div className="field">
-        {htmlFor ? <label className="label" htmlFor={htmlFor}>{label}</label> : <span className="label">{label}</span>}
+        {htmlFor ? <label className="label" htmlFor={htmlFor}>{label}</label> : <span id={labelId} className="label">{label}</span>}
         {children}
       </div>
-      {hint ? <p className="tiny muted">{hint}</p> : null}
+      {hint ? <p id={hintId} className="tiny muted">{hint}</p> : null}
     </div>
   );
 }

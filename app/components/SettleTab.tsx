@@ -522,7 +522,7 @@ function UpiSheet({
 
         <Field label="Amount" htmlFor="upi-amount" hint="Edit this to pay a custom amount.">
           <input
-            id="upi-amount"
+            id="upi-amount" aria-describedby="upi-amount-hint"
             className="input input-money"
             inputMode="decimal"
             value={amount}

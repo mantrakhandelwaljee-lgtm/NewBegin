@@ -90,7 +90,14 @@ Additional guards cover destination saves creating extra journeys, stale endpoin
 
 ## Useful extras
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a36b942f417e5070b165cf3297c8425ccff88f79b374ba2761098abd5358bb81 -->
+
 - **Free route map:** ordered flags, finish marker, shared flags for repeat visits, city matching, car/walking paths, distances, Fit route, stop focus and mode-aware navigation handoff.
+- **Place photos and receipts:** Attach a private image to a stop or expense. Hover over a route stop for a photo and short description. The sample itinerary includes local illustrations; other stops without photos can show a Wikipedia preview. [Photo guide](docs/PHOTOS.md).
+
+<!-- /coderabbit-ai-generated:v1 -->
 - **Expense search:** title, payer or participant; category filtering with a matching subtotal.
 - **Weighted shares**, prepaid bookings, activity history, QR invites and CSV export.
 - **INR UPI handoff** per suggested payment; this does not record or confirm payment.

@@ -148,7 +148,7 @@ export function shareMap(
 export function settle(net: Map<string, number>) { return settlementPlan(net).payments; }
 
 export function buildLedger(snapshot: Snapshot): Ledger {
-  const { trip, members, expenses } = snapshot;
+  const { members, expenses } = snapshot;
   const paid = new Map<string, number>();
   const consumed = new Map<string, number>();
   const memberById = new Map(members.map((member) => [member.id, member]));
