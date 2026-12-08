@@ -3061,3 +3061,27 @@ h3 {
 .route-flag-left { transform: translateX(calc(-100% + 3px)); border-left: 0; border-right: 3px solid #272321; border-radius: 3px 3px 0 3px; padding: 0 8px 0 12px; }
 .route-flag-left::before { left: auto; right: -3px; }
 .route-flag-left::after { right: auto; left: 0; border-right: 0; border-left: 6px solid white; }
+
+/* Stop illustrations and private trip attachments */
+.place-thumbnail, .map-place-thumbnail, .receipt-thumbnail {
+  width: 72px;
+  height: 54px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 10px;
+  background: var(--surface);
+}
+.map-place-thumbnail, .receipt-thumbnail { width: 48px; height: 44px; }
+.photo-edit-preview { display: block; width: min(100%, 320px); max-height: 260px; object-fit: contain; border-radius: 12px; }
+.photo-edit-preview.receipt-preview { width: 100%; max-height: 65vh; }
+.photo-picker { max-width: 100%; min-width: 0; }
+.receipt-link { align-self: flex-start; font-size: .85rem; text-decoration: underline; }
+.map-place-popup { max-height: 220px; overflow: auto; overflow-wrap: anywhere; }
+.map-place-popup > div + div { margin-top: 8px; border-top: 1px solid #ddd; padding-top: 8px; }
+.map-place-popup img { display: block; width: 100%; height: 100px; object-fit: cover; border-radius: 7px; margin-top: 6px; }
+.map-place-popup p { margin: 6px 0 0; }
+@media (max-width: 420px) {
+  .place-thumbnail { width: 54px; height: 44px; }
+  .map-place-thumbnail { width: 38px; height: 38px; }
+}
+.photo-edit-preview[hidden], .place-thumbnail[hidden], .map-place-thumbnail[hidden], .receipt-thumbnail[hidden] { display: none; }

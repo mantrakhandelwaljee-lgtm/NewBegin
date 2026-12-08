@@ -35,7 +35,7 @@ export function jsonResponse(data: unknown, status = 200, sessionKey?: string): 
 export async function route<T>(fn: () => Promise<T>, sessionKey?: string): Promise<NextResponse> {
   try {
     const data = await fn();
-    return jsonResponse(data, 200, sessionKey);
+    return data instanceof NextResponse ? data : jsonResponse(data, 200, sessionKey);
   } catch (error) {
     if (error instanceof MoneyError) return jsonResponse({ error: error.message }, 400);
     if (error instanceof ApiError) {

@@ -6,8 +6,12 @@ import { directionsUrl, flagGroups, mapSearchUrl, mapSegments, type LocatedStop 
 import { locateStop } from "@/lib/map-geocoding";
 import { roadRoute } from "@/lib/map-routing";
 import Icon from "./icons";
+import { PhotoImage } from "./PhotoField";
+import { stopPlace } from "@/lib/photo-url";
 
-export default function RouteMap({ stops }: { stops: Stop[] }) {
+export default function RouteMap({ stops, code, demo }: { stops: Stop[]; code: string; demo?: boolean }) {
+  const currentStops = useRef(stops);
+  useEffect(() => { currentStops.current = stops; }, [stops]);
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<Leaflet.Map | null>(null);
   const bounds = useRef<Leaflet.LatLngBounds | null>(null);
@@ -29,6 +33,10 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
     let current: Leaflet.Map | null = null;
     let observer: ResizeObserver | null = null;
     const controller = new AbortController();
+    const dismissPopup = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) current?.closePopup();
+    };
+    document.addEventListener("keydown", dismissPopup);
     const ordered = JSON.parse(signature) as Stop[];
     setError(null); setTilesFailed(false); setMatches({}); setLocated([]); setSelected(null); setMoving(false); setRoads({});
     setStatus("Preparing the map…");
@@ -74,13 +82,46 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
         flag.className = `route-flag${group[0].number % 2 === 0 ? " route-flag-left" : ""}${group.some((row) => row.number === ordered.length) ? " route-flag-finish" : ""}`;
         flag.textContent = group.map((row) => row.number).join(" / ");
         const title = group.map((row) => `${row.number}. ${row.stop.name}`).join("; ");
-        const marker = L.marker([position.lat, position.lng], { title, alt: title, keyboard: true,
-          icon: L.divIcon({ html: flag, className: "route-map-marker", iconSize: [44, 46], iconAnchor: [3, 45] }) });
-        const popup = document.createElement("div");
-        for (const row of group) {
-          const text = document.createElement("p"); text.textContent = `${row.number}. ${row.stop.name}`; popup.append(text);
-        }
-        marker.bindPopup(popup).on("click", () => setSelected(group[0].stop.id)).addTo(current);
+        const marker = L.marker([position.lat, position.lng], { keyboard: true,
+          icon: L.divIcon({ html: flag, className: "route-map-marker", iconSize: [44, 46], iconAnchor: [3, 45], popupAnchor: [14, -32] }) });
+        marker.bindPopup(() => {
+          const popup = document.createElement("div");
+          popup.className = "map-place-popup";
+          for (const row of group) {
+            const stop = currentStops.current.find((item) => item.id === row.stop.id) ?? row.stop;
+            const place = stopPlace(code, stop, demo);
+            const card = document.createElement("div");
+            const heading = document.createElement("strong");
+            heading.textContent = `${row.number}. ${stop.name}`;
+            card.append(heading);
+            if (place.src) {
+              const image = document.createElement("img");
+              image.src = place.src;
+              image.alt = place.alt;
+              image.decoding = "async";
+              image.addEventListener("error", () => image.remove(), { once: true });
+              card.append(image);
+            }
+            const text = document.createElement("p");
+            text.textContent = place.description || matched[stop.id] || "No notes for this stop yet.";
+            card.append(text);
+            popup.append(card);
+          }
+          return popup;
+        }, { maxWidth: 240, minWidth: 170, autoPanPadding: [8, 8] })
+          .on("mouseover", () => { if (!marker.isPopupOpen()) marker.openPopup(); })
+          .on("click", () => {
+            setSelected(group[0].stop.id);
+            if (!marker.isPopupOpen()) marker.openPopup();
+          }).addTo(current);
+        const pin = marker.getElement();
+        pin?.setAttribute("aria-label", title);
+        pin?.addEventListener("focus", () => {
+          if (!marker.isPopupOpen()) marker.openPopup();
+        });
+        pin?.addEventListener("keydown", (event) => {
+          if (event.key === " ") { event.preventDefault(); marker.openPopup(); }
+        });
         for (const row of group) markers.current.set(row.stop.id, marker);
       }
       const lines = mapSegments(results).map((segment) => {
@@ -112,8 +153,8 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
 
     }
     render().catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : "Map unavailable. Your saved itinerary still works."); });
-    return () => { cancelled = true; controller.abort(); observer?.disconnect(); current?.remove(); map.current = null; };
-  }, [signature, attempt]);
+    return () => { cancelled = true; controller.abort(); document.removeEventListener("keydown", dismissPopup); observer?.disconnect(); current?.remove(); map.current = null; };
+  }, [signature, attempt, code, demo]);
 
   return (
     <section className="route-map-panel" aria-label="Route map">
@@ -126,15 +167,16 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
       </div>
       <div className="route-map-canvas" ref={host} role="region" aria-label="Map with numbered stop flags" />
       {error || tilesFailed ? <div className="map-notice" role="status"><p className="small">{error ?? "Some map tiles could not load. The stop flags and itinerary remain available."}</p><button type="button" className="btn btn-sm" onClick={() => setAttempt((n) => n + 1)}>Retry map</button></div> : null}
-      <p className="tiny muted">City flags follow your saved stop order. Check the matched place names below. Solid lines follow car or walking paths; dashed lines are connections where a path is unavailable or for other transport. Open Maps for directions.{mobile ? " Pinch to zoom; enable Move map to pan." : ""}</p>
+      <p className="tiny muted">Hover, focus or tap a flag to preview a stop. Check the matched place names below. Solid lines follow car or walking paths; dashed lines are connections where a path is unavailable or for other transport. Open Maps for directions.{mobile ? " Pinch to zoom; enable Move map to pan." : ""}</p>
       <div className="map-stop-list">
         {stops.map((stop, index) => {
           const position = located.find((row) => row.stop.id === stop.id)?.coordinate;
           const mode = MODES.find((option) => option.id === stop.modeToNext);
           const next = stops[index + 1];
+          const place = stopPlace(code, stop, demo);
           return <div key={stop.id} className={`map-stop-row${selected === stop.id ? " selected" : ""}`}>
             <button type="button" className="map-stop-focus" aria-pressed={selected === stop.id} onClick={() => { setSelected(stop.id); if (position && map.current) { map.current.setView([position.lat, position.lng], 12); markers.current.get(stop.id)?.openPopup(); } }}>
-              <span className="map-stop-number">{index + 1}</span><span><strong>{stop.name}</strong><small>{index === 0 ? "Start" : index === stops.length - 1 ? "Destination" : "Stop"}{!position && located.length ? " · location not found" : ""}</small>{matches[stop.id] ? <small>{matches[stop.id]}</small> : null}</span>
+              <span className="map-stop-number">{index + 1}</span>{place.src ? <PhotoImage src={place.src} alt={place.alt} className="map-place-thumbnail" /> : null}<span><strong>{stop.name}</strong><small>{index === 0 ? "Start" : index === stops.length - 1 ? "Destination" : "Stop"}{!position && located.length ? " · location not found" : ""}</small>{matches[stop.id] ? <small>{matches[stop.id]}</small> : null}{place.description ? <small>{place.description}</small> : null}</span>
             </button>
             <a href={next ? directionsUrl(stop.name, next.name, stop.modeToNext ?? "car") : mapSearchUrl(stop.name)} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm" aria-label={`Open ${stop.name}${next ? ` to ${next.name}` : ""} in Google Maps`}><Icon name="arrowUpRight" size={14} />Maps</a>
             {next ? <p className="tiny muted map-leg-detail">{mode?.label ?? "Car / cab"} to {next.name}{roads[stop.id] !== undefined ? ` · ${(roads[stop.id] / 1000).toFixed(1)} km` : " · connection"}</p> : null}

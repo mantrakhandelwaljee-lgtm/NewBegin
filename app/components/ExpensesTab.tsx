@@ -5,6 +5,8 @@ import { CATEGORIES, type Category, type ExpenseWithLinks, type Member, type Spl
 import { activeOn, bySeniority, splitEqual, splitShares } from "@/lib/ledger";
 import { formatPaise, parsePaise } from "@/lib/money";
 import { Empty, Field, Sheet } from "./ui";
+import PhotoField, { PhotoImage } from "./PhotoField";
+import { photoUrl } from "@/lib/photo-url";
 import Icon from "./icons";
 import type { TabProps } from "./types";
 
@@ -16,6 +18,7 @@ export default function ExpensesTab({ data, mutate, onToast }: TabProps) {
   const [pulseId, setPulseId] = useState<string | null>(null);
   const seen = useRef<Set<string> | null>(null);
   const closed = data.trip.status === "closed";
+  const editingReceipt = editing ? photoUrl(data.trip.code, "expenses", editing) : undefined;
 
   // A new expense (added here or by someone else, seen on the next poll) flashes once.
   useEffect(() => {
@@ -34,6 +37,7 @@ export default function ExpensesTab({ data, mutate, onToast }: TabProps) {
   }, [data.expenses]);
   const currency = data.trip.currency;
   const allRows = data.ledger.expenses;
+  const expensesById = new Map(data.expenses.map((expense) => [expense.id, expense]));
   const rows = allRows.filter((row) => (categoryFilter === "all" || row.category === categoryFilter) && `${row.title} ${row.paidByName} ${row.participants.map((person) => person.name).join(" ")}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).sort((a, b) => (a.occurredOn < b.occurredOn ? 1 : -1));
 
   return (
@@ -86,17 +90,20 @@ export default function ExpensesTab({ data, mutate, onToast }: TabProps) {
         <div className="list stagger">
           {rows.map((row) => {
             const category = CATEGORIES.find((item) => item.id === row.category);
+            const expense = expensesById.get(row.id);
+            const receipt = expense && photoUrl(data.trip.code, "expenses", expense);
             return (
               <button
                 key={row.id}
                 type="button"
                 className={`item item-hover ${pulseId === row.id ? "pulse" : ""}`}
-                style={{ textAlign: "left", cursor: closed ? "default" : "pointer", width: "100%" }}
-                onClick={() => !closed && setEditing(data.expenses.find((expense) => expense.id === row.id) ?? null)}
+                style={{ textAlign: "left", cursor: closed && !receipt ? "default" : "pointer", width: "100%" }}
+                disabled={closed && !receipt}
+                onClick={() => setEditing(expense ?? null)}
               >
-                <span className={`tile ${row.category}`} aria-hidden>
+                {receipt ? <PhotoImage src={receipt} alt="Receipt attached" className="receipt-thumbnail" /> : <span className={`tile ${row.category}`} aria-hidden>
                   <Icon name={category?.icon ?? "box"} size={20} />
-                </span>
+                </span>}
                 <div className="grow">
                   <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                     <strong style={{ fontSize: 15.5 }}>{row.title}</strong>
@@ -137,7 +144,11 @@ export default function ExpensesTab({ data, mutate, onToast }: TabProps) {
         />
       ) : null}
 
-      {editing ? (
+      {editing && closed && editingReceipt ? (
+        <Sheet open title={`Receipt for ${editing.title}`} onClose={() => setEditing(null)}>
+          <PhotoImage src={editingReceipt} alt={`Receipt for ${editing.title}`} className="photo-edit-preview receipt-preview" />
+        </Sheet>
+      ) : editing && !closed ? (
         <ExpenseSheet
           key={editing.id}
           expense={editing}
@@ -189,6 +200,8 @@ function ExpenseSheet({
   const [splitMode, setSplitMode] = useState<SplitMode>(expense?.splitMode ?? "equal");
   const [isFixed, setIsFixed] = useState(expense?.isFixed ?? false);
   const [note, setNote] = useState(expense?.note ?? "");
+  const [photo, setPhoto] = useState<string | null>();
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -303,6 +316,7 @@ function ExpenseSheet({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (preparingPhoto) return;
     setBusy(true);
     setError(null);
 
@@ -325,6 +339,7 @@ function ExpenseSheet({
       shareWeights: splitMode === "shares" ? weights : undefined,
       isFixed,
       note: note || null,
+      photo,
       version: expense?.version,
     };
 
@@ -611,6 +626,10 @@ function ExpenseSheet({
           />
         </Field>
 
+        <PhotoField id="expense-photo" label="Receipt image (optional)" value={photo} onChange={setPhoto}
+          current={expense ? photoUrl(data.trip.code, "expenses", expense) : undefined}
+          preparing={preparingPhoto} onPreparing={setPreparingPhoto} disabled={busy} />
+
         {error ? <p className="small" style={{ color: "var(--warn)" }}>{error}</p> : null}
 
         <div className="row-between">
@@ -635,7 +654,7 @@ function ExpenseSheet({
           ) : (
             <span />
           )}
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary" disabled={busy || preparingPhoto}>
             {busy ? "Saving…" : expense ? "Save expense" : "Add expense"}
           </button>
         </div>

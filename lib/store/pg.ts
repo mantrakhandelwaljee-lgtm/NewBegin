@@ -1,8 +1,9 @@
+import type { PhotoKind } from "../photo-url";
 import postgres from "postgres";
 import { randomUUID } from "node:crypto";
 import { databaseTls } from "../database-tls";
 import type { Activity, Expense, ExpenseParticipant, ExpenseWithLinks, Member, Stop, Trip } from "../types";
-import type { Patch, Repo } from "./repo";
+import type { Patch, PhotoWrite, Repo } from "./repo";
 
 /**
  * Supabase is used here as nothing more than hosted Postgres. Every query runs
@@ -179,16 +180,22 @@ export class PgRepo implements Repo {
     return rows.length > 0;
   }
 
+  async photo(kind: PhotoKind, tripId: string, id: string) {
+    const table = kind === "stops" ? "stops" : "expenses";
+    const [row] = await this.sql<{ photo: Buffer | null }[]>`select photo from ${this.sql(table)} where trip_id = ${tripId} and id = ${id}`;
+    return row?.photo ?? null;
+  }
+
   async stops(tripId: string) {
-    const rows = await this.sql`select * from stops where trip_id = ${tripId} order by position asc`;
+    const rows = await this.sql`select id, trip_id, name, position, mode_to_next, arrive_on, depart_on, note, version, photo is not null as has_photo from stops where trip_id = ${tripId} order by position asc`;
     return rows.map((row) => camelRow<Stop>(row));
   }
 
-  async insertStop(stop: Stop) {
+  async insertStop(stop: Stop & PhotoWrite) {
     await this.sql`insert into stops ${this.sql(snakeRow(stop as unknown as Row))}`;
   }
 
-  async updateStop(id: string, patch: Patch<Stop>, expectVersion?: number) {
+  async updateStop(id: string, patch: Patch<Stop> & PhotoWrite, expectVersion?: number) {
     const row = snakeRow(patch as unknown as Row);
     if (!Object.keys(row).length) return false;
     const rows = expectVersion === undefined
@@ -210,7 +217,7 @@ export class PgRepo implements Repo {
   }
 
   async expenses(tripId: string) {
-    const rows = await this.sql`select * from expenses where trip_id = ${tripId} order by occurred_on asc, created_at asc`;
+    const rows = await this.sql`select id, trip_id, title, category, total_paise, occurred_on, occurred_at, paid_by_member_id, split_mode, audience, is_fixed, note, version, created_at, photo is not null as has_photo from expenses where trip_id = ${tripId} order by occurred_on asc, created_at asc`;
     const ids = rows.map((row) => row.id as string);
     const links = ids.length
       ? await this.sql`select * from expense_participants where expense_id in ${this.sql(ids)}`
@@ -228,7 +235,7 @@ export class PgRepo implements Repo {
     });
   }
 
-  async insertExpense(expense: Expense, participants: ExpenseParticipant[]) {
+  async insertExpense(expense: Expense & PhotoWrite, participants: ExpenseParticipant[]) {
     await this.transact(async (tx) => {
       await tx`insert into expenses ${tx(snakeRow(expense as unknown as Row))}`;
       if (participants.length) {
@@ -239,7 +246,7 @@ export class PgRepo implements Repo {
 
   async updateExpense(
     id: string,
-    patch: Patch<Expense>,
+    patch: Patch<Expense> & PhotoWrite,
     participants: ExpenseParticipant[] | null,
     expectVersion?: number,
   ) {

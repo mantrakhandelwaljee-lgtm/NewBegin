@@ -138,7 +138,13 @@ Open http://localhost:3000 and choose **Try the demo trip**. With no database UR
 1. Create a fresh Supabase project and copy its transaction-pooler Postgres URI, port 6543. URL-encode the password.
 2. Copy `.env.example` to `.env.local`; set the variables below. Use a database-owner connection only while applying `npm run db:push`.
 3. Provision a dedicated `tripsplit_app` LOGIN with a generated password; apply [runtime grants/policies](db/runtime-access.sql) as the owner. Replace the local runtime URI with that role's pooler connection.
-4. For existing databases, apply the schema **before** deploying this version; nullable `expenses.occurred_at` preserves old date-only expenses.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e466dd7be7a2b8c911e7531e67ae44713e36126388a49fbce049af5e3ce00860 -->
+
+4. For existing databases, apply the schema **before** deploying this version. Existing expenses keep their dates, and the nullable photo columns enable [stop photos, map previews and receipts](docs/PHOTOS.md).
+
+<!-- /coderabbit-ai-generated:v1 -->
 5. Import the repository into Vercel, root `.`, framework Next.js, build `npm run build`. Set server variables in production and preview. Keep `.env.local`, `.local`, and secrets out of Git/deployment uploads.
 6. Deploy, run the acceptance command above, and verify another browser sees shared updates.
 

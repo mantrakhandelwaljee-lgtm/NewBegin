@@ -9,6 +9,9 @@ import {
 } from "node:crypto";
 import { buildLedger, activeOn, resolveParticipants } from "./ledger";
 import { today } from "./dates";
+import { cleanPhoto } from "./photo";
+import type { PhotoKind } from "./photo-url";
+import type { PhotoWrite } from "./store/repo";
 import { parsePaise } from "./money";
 import { buildDemo } from "./seed";
 import { conflict, badRequest, forbidden, notFound, ApiError } from "./errors";
@@ -575,6 +578,7 @@ async function removeMemberUnlocked(repo: Repo, code: string, sessionKey: string
 }
 
 export interface StopInput {
+  photo?: string | null;
   name: string;
   modeToNext?: Mode | null;
   arriveOn?: string | null;
@@ -631,7 +635,7 @@ async function addStopUnlocked(repo: Repo, code: string, sessionKey: string, inp
     version: 1,
   };
   validateStay(stop.arriveOn, stop.departOn);
-  await repo.insertStop(stop);
+  await repo.insertStop({ ...stop, photo: await cleanPhoto(input.photo) });
 
   // Adding "at the end" means before the destination: the route still has to finish somewhere.
   const fallback = Math.max(stops.length - 2, 0);
@@ -647,6 +651,7 @@ async function addStopUnlocked(repo: Repo, code: string, sessionKey: string, inp
 }
 
 export interface StopPatch {
+  photo?: string | null;
   version?: number;
   name?: string;
   modeToNext?: Mode | null;
@@ -662,7 +667,8 @@ async function patchStopUnlocked(repo: Repo, code: string, sessionKey: string, s
   if (!stop) throw notFound("No such stop");
   if (patch.version !== undefined && patch.version !== stop.version) throw conflict(stop.version);
 
-  const next: Partial<Stop> = {};
+  const next: Partial<Stop> & PhotoWrite = {};
+  if (patch.photo !== undefined) next.photo = await cleanPhoto(patch.photo);
   if (patch.name !== undefined) next.name = cleanName(patch.name, "stop name");
   if (patch.modeToNext !== undefined) {
     const stops = await repo.stops(trip.id);
@@ -717,6 +723,7 @@ async function reorderStopsUnlocked(repo: Repo, code: string, sessionKey: string
 }
 
 export interface ExpenseInput {
+  photo?: string | null;
   title: string;
   category: Category;
   amount: string | number;
@@ -894,7 +901,7 @@ async function addExpenseUnlocked(repo: Repo, code: string, sessionKey: string, 
     createdAt: new Date().toISOString(),
   };
   validateAudience(trip, member, members, { ...expense, participants });
-  await repo.insertExpense(expense, participants.map((row) => ({ ...row, expenseId })));
+  await repo.insertExpense({ ...expense, photo: await cleanPhoto(input.photo) }, participants.map((row) => ({ ...row, expenseId })));
   await logActivity(repo, trip, member, "expense", `added ${expense.title} · ${money(expense.totalPaise)}`);
   return (await repo.expenses(trip.id)).find((row) => row.id === expenseId)!;
 }
@@ -921,7 +928,7 @@ async function patchExpenseUnlocked(
   validateAudience(trip, member, members, { ...existing, ...payload, participants });
   const updated = await repo.updateExpense(
     expenseId,
-    { ...payload, splitMode: payload.splitMode },
+    { ...payload, ...(input.photo !== undefined ? { photo: await cleanPhoto(input.photo) } : {}) },
     participants.map((row) => ({ ...row, expenseId })),
     input.version ?? existing.version,
   );
@@ -1076,3 +1083,11 @@ export const reorderStops = tripWork(reorderStopsUnlocked);
 export const addExpense = tripWork(addExpenseUnlocked);
 export const patchExpense = tripWork(patchExpenseUnlocked);
 export const deleteExpense = tripWork(deleteExpenseUnlocked);
+
+export const tripPhoto = tripWork(async (repo: Repo, code: string, key: string | null, kind: PhotoKind, id: string) => {
+  if (!key) throw new ApiError(401, "Join this trip first");
+  const { trip } = await requireMember(repo, code, key);
+  const photo = await repo.photo(kind, trip.id, id);
+  if (!photo) throw notFound("No photo on this item");
+  return photo;
+});

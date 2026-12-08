@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360">
+  <defs><linearGradient id="sky" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#7dbbab"/><stop offset="1" stop-color="#ffe5ba"/></linearGradient></defs>
+  <path fill="url(#sky)" d="M0 0h600v360H0z"/>
+  <circle cx="470" cy="83" r="42" fill="#fff1bb" opacity=".85"/>
+  <path fill="#757a62" d="M0 270q100-55 210-15 90 39 180-13 110-53 210 16v102H0z"/>
+
+<path fill="#9c866b" d="M0 305h600v55H0z"/>
+<path fill="#dbbe92" d="M142 259h338v46H142z"/><path fill="#faf0df" d="M175 195h253v91H175z"/>
+<path fill="#f7ead1" d="M213 195c0-62 74-67 88-104 14 37 87 42 87 104z"/><path fill="#bc9a66" d="M298 77h6v22h-6z"/>
+<path fill="#e5c69a" d="M151 143h25v124h-25zM429 143h25v124h-25z"/><path fill="#f7ead1" d="M145 144q18-43 37 0zm278 0q18-43 37 0z"/>
+<path fill="#59665c" d="M271 286v-48q30-64 60 0v48zM197 262v-36q14-31 28 0v36zm180 0v-36q14-31 28 0v36z"/>
+<path stroke="#c39f68" stroke-width="5" d="M171 199h261m-206-22h150"/>
+</svg>

@@ -1,5 +1,8 @@
 "use client";
 
+import PhotoField, { PhotoImage } from "./PhotoField";
+import { photoUrl, stopPlace } from "@/lib/photo-url";
+
 import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { MODES, type Mode, type Stop } from "@/lib/types";
@@ -48,6 +51,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
 
   const closed = data.trip.status === "closed";
   const stops = data.stops;
+  const editedPlace = editing ? stopPlace(data.trip.code, editing, data.trip.isDemo) : null;
 
   // How far through the trip the group is, drawn as a gradient fill on the rail.
   const progress = useMemo(() => {
@@ -106,7 +110,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
           <button type="button" className="chip" aria-pressed={view === "itinerary"} onClick={() => setView("itinerary")}><Icon name="route" size={15} />Itinerary</button>
           <button type="button" className="chip" aria-pressed={view === "map"} onClick={() => setView("map")}><Icon name="pin" size={15} />Map view</button>
         </div>
-        {view === "map" ? <RouteMap stops={stops} /> : stops.length === 0 ? (
+        {view === "map" ? <RouteMap stops={stops} code={data.trip.code} demo={data.trip.isDemo} /> : stops.length === 0 ? (
           <p className="muted small">No stops yet. Add the first one.</p>
         ) : (
           <div className="route-line stagger">
@@ -120,19 +124,21 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
               const mode = MODES.find((option) => option.id === modeOf(stop));
               const times = [humanTime(stop.arriveOn), humanTime(stop.departOn)].filter(Boolean).join(" → ");
               const stay = stayLabel(stop);
+              const place = stopPlace(data.trip.code, stop, data.trip.isDemo);
+              const canOpen = !closed || Boolean(place.src);
 
               return (
                 <div key={stop.id}>
                   <div
-                    className={`stop ${closed ? "" : "stop-tap"}`}
-                    role={closed ? undefined : "button"}
-                    tabIndex={closed ? undefined : 0}
-                    aria-label={closed ? undefined : `Edit ${stop.name}`}
+                    className={`stop ${canOpen ? "stop-tap" : ""}`}
+                    role={canOpen ? "button" : undefined}
+                    tabIndex={canOpen ? 0 : undefined}
+                    aria-label={canOpen ? `${closed ? "View" : "Edit"} ${stop.name}` : undefined}
                     onClick={() => {
-                      if (!closed) setEditing(stop);
+                      if (canOpen) setEditing(stop);
                     }}
                     onKeyDown={(event) => {
-                      if (closed) return;
+                      if (!canOpen) return;
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
                         setEditing(stop);
@@ -151,6 +157,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
                       </p>
                       {stop.note ? <p className="stop-note">{stop.note}</p> : null}
                     </div>
+                    {place.src ? <PhotoImage src={place.src} alt={place.alt} className="place-thumbnail" /> : null}
                     {!closed ? <Icon name="right" size={15} className="stop-chevron" /> : null}
                   </div>
 
@@ -197,10 +204,17 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
         </div>
       </Sheet>
 
-      {editing ? (
+      {editing && closed && editedPlace?.src ? (
+        <Sheet open title={editing.name} onClose={() => setEditing(null)}>
+          <PhotoImage src={editedPlace.src} alt={editedPlace.alt} className="photo-edit-preview" />
+          {editedPlace.description ? <p className="small">{editedPlace.description}</p> : null}
+        </Sheet>
+      ) : editing && !closed ? (
         <StopSheet
           key={editing.id}
           stop={editing}
+          code={data.trip.code}
+          demo={data.trip.isDemo}
           stops={stops}
           index={stops.findIndex((row) => row.id === editing.id)}
           onMove={async (delta) => {
@@ -227,6 +241,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
         <StopSheet
           key="new-stop"
           stop={null}
+          code={data.trip.code}
           stops={stops}
           onClose={() => setAdding(false)}
           onSaved={async () => {
@@ -244,6 +259,8 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
 
 function StopSheet({
   stop,
+  code,
+  demo,
   stops,
   index = 0,
   onMove,
@@ -253,6 +270,8 @@ function StopSheet({
   mutate,
 }: {
   stop: Stop | null;
+  code: string;
+  demo?: boolean;
   stops: Stop[];
   index?: number;
   onMove?: (delta: number) => Promise<boolean>;
@@ -268,6 +287,8 @@ function StopSheet({
   const [arriveOn, setArriveOn] = useState(stop?.arriveOn ?? "");
   const [departOn, setDepartOn] = useState(stop?.departOn ?? "");
   const [note, setNote] = useState(stop?.note ?? "");
+  const [photo, setPhoto] = useState<string | null>();
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
   const [afterId, setAfterId] = useState(stops[stops.length - 2]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -278,6 +299,7 @@ function StopSheet({
         className="stack"
         onSubmit={async (event) => {
           event.preventDefault();
+          if (preparingPhoto) return;
           setBusy(true);
           setError(null);
           const ok = stop
@@ -289,6 +311,7 @@ function StopSheet({
                   arriveOn: arriveOn || null,
                   departOn: departOn || null,
                   note,
+                  photo,
                   version: stop.version,
                 },
               })
@@ -300,6 +323,7 @@ function StopSheet({
                   arriveOn: arriveOn || null,
                   departOn: departOn || null,
                   note,
+                  photo,
                   afterStopId: afterId || null,
                 },
               });
@@ -389,6 +413,11 @@ function StopSheet({
           </p>
         ) : null}
 
+        <PhotoField id="stop-photo" label="Place photo (optional)" value={photo} onChange={setPhoto}
+          current={stop ? photoUrl(code, "stops", stop) : undefined}
+          sample={stop ? stopPlace(code, { ...stop, hasPhoto: false }, demo).src : undefined}
+          preparing={preparingPhoto} onPreparing={setPreparingPhoto} disabled={busy} />
+
         {stop && onMove ? (
           <div className="row" style={{ gap: 8 }}>
             <button
@@ -441,7 +470,7 @@ function StopSheet({
           ) : (
             <span />
           )}
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary" disabled={busy || preparingPhoto}>
             {busy ? "Saving…" : stop ? "Save stop" : "Add stop"}
           </button>
         </div>
