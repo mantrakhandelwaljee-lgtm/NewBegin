@@ -1,17 +1,20 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type * as Leaflet from "leaflet";
 import { MODES, type Stop } from "@/lib/types";
 import { directionsUrl, flagGroups, mapSearchUrl, mapSegments, type LocatedStop } from "@/lib/route-map";
 import { locateStop } from "@/lib/map-geocoding";
 import { roadRoute } from "@/lib/map-routing";
 import Icon from "./icons";
+import PlacePreviewCard, { type PreviewTarget } from "./PlacePreviewCard";
 
 export default function RouteMap({ stops }: { stops: Stop[] }) {
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<Leaflet.Map | null>(null);
   const bounds = useRef<Leaflet.LatLngBounds | null>(null);
   const markers = useRef(new Map<string, Leaflet.Marker>());
+  const stopsRef = useRef(stops);
+  stopsRef.current = stops;
   const [located, setLocated] = useState<LocatedStop[]>([]);
   const [matches, setMatches] = useState<Record<string, string>>({});
   const [status, setStatus] = useState("Preparing the map…");
@@ -22,7 +25,55 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
   const [mobile, setMobile] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [roads, setRoads] = useState<Record<string, number>>({});
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
+  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const signature = JSON.stringify(stops.map((stop) => ({ id: stop.id, name: stop.name, position: stop.position, modeToNext: stop.modeToNext })));
+
+  const clearTimers = useCallback(() => {
+    if (openTimer.current) { clearTimeout(openTimer.current); openTimer.current = null; }
+    if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
+  }, []);
+
+  const hidePreview = useCallback(() => {
+    clearTimers();
+    setPreviewTarget(null);
+  }, [clearTimers]);
+
+  const scheduleClose = useCallback(() => {
+    if (openTimer.current) { clearTimeout(openTimer.current); openTimer.current = null; }
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => setPreviewTarget(null), 140);
+  }, []);
+
+  const keepPreviewOpen = useCallback(() => {
+    if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
+  }, []);
+
+  const showPreview = useCallback((stop: Stop, index: number, total: number, element: HTMLElement | null | undefined, meta?: string) => {
+    if (!element) return;
+    if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
+    if (openTimer.current) clearTimeout(openTimer.current);
+    const rect = element.getBoundingClientRect();
+    openTimer.current = setTimeout(() => {
+      setPreviewTarget({
+        stop,
+        index,
+        total,
+        meta,
+        rect: { top: rect.top, left: rect.left, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
+      });
+    }, 80);
+  }, []);
+
+  useEffect(() => () => clearTimers(), [clearTimers]);
+
+  useEffect(() => {
+    if (!previewTarget) return;
+    const onScroll = () => hidePreview();
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    return () => window.removeEventListener("scroll", onScroll, { capture: true });
+  }, [previewTarget, hidePreview]);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,6 +90,7 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
       setMobile(L.Browser.mobile);
       current = L.map(host.current, { center: [22.9, 79.1], zoom: 5, scrollWheelZoom: false, dragging: !L.Browser.mobile, touchZoom: true });
       map.current = current;
+      current.on("movestart zoomstart", hidePreview);
       L.tileLayer(process.env.NEXT_PUBLIC_MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19, keepBuffer: 0, updateWhenIdle: true, updateWhenZooming: false,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
@@ -80,7 +132,16 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
         for (const row of group) {
           const text = document.createElement("p"); text.textContent = `${row.number}. ${row.stop.name}`; popup.append(text);
         }
-        marker.bindPopup(popup).on("click", () => setSelected(group[0].stop.id)).addTo(current);
+        marker.bindPopup(popup)
+          .on("click", () => { hidePreview(); setSelected(group[0].stop.id); })
+          .on("mouseover", () => {
+            const first = group[0];
+            const el = marker.getElement();
+            const fullStop = stopsRef.current.find((row) => row.id === first.stop.id) ?? first.stop;
+            if (el) showPreview(fullStop, first.number - 1, ordered.length, el, matched[first.stop.id]);
+          })
+          .on("mouseout", scheduleClose)
+          .addTo(current);
         for (const row of group) markers.current.set(row.stop.id, marker);
       }
       const lines = mapSegments(results).map((segment) => {
@@ -132,7 +193,16 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
           const position = located.find((row) => row.stop.id === stop.id)?.coordinate;
           const mode = MODES.find((option) => option.id === stop.modeToNext);
           const next = stops[index + 1];
-          return <div key={stop.id} className={`map-stop-row${selected === stop.id ? " selected" : ""}`}>
+          return <div
+            key={stop.id}
+            className={`map-stop-row${selected === stop.id ? " selected" : ""}`}
+            onPointerEnter={(event) => {
+              if (event.pointerType !== "touch") showPreview(stop, index, stops.length, event.currentTarget, matches[stop.id]);
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType !== "touch") scheduleClose();
+            }}
+          >
             <button type="button" className="map-stop-focus" aria-pressed={selected === stop.id} onClick={() => { setSelected(stop.id); if (position && map.current) { map.current.setView([position.lat, position.lng], 12); markers.current.get(stop.id)?.openPopup(); } }}>
               <span className="map-stop-number">{index + 1}</span><span><strong>{stop.name}</strong><small>{index === 0 ? "Start" : index === stops.length - 1 ? "Destination" : "Stop"}{!position && located.length ? " · location not found" : ""}</small>{matches[stop.id] ? <small>{matches[stop.id]}</small> : null}</span>
             </button>
@@ -142,6 +212,11 @@ export default function RouteMap({ stops }: { stops: Stop[] }) {
         })}
       </div>
       <p className="tiny muted">Paths by <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener noreferrer">OSRM / FOSSGIS</a> · Place search by {process.env.NEXT_PUBLIC_MAP_SEARCH_URL && !process.env.NEXT_PUBLIC_MAP_SEARCH_URL.includes("open-meteo.com") ? <a href="https://photon.komoot.io/" target="_blank" rel="noopener noreferrer">Photon</a> : <><a href="https://open-meteo.com/en/docs/geocoding-api" target="_blank" rel="noopener noreferrer">Open-Meteo</a> / <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a></>} · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">Report a map issue</a></p>
+      <PlacePreviewCard
+        target={previewTarget}
+        onKeepOpen={keepPreviewOpen}
+        onClose={scheduleClose}
+      />
     </section>
   );
 }

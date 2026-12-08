@@ -1,9 +1,10 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MODES, type Mode, type Stop } from "@/lib/types";
 import Icon from "./icons";
+import PlacePreviewCard, { type PreviewTarget } from "./PlacePreviewCard";
 import { Field, Sheet } from "./ui";
 import type { TabProps } from "./types";
 
@@ -45,9 +46,59 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
   const [modeStop, setModeStop] = useState<Stop | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
-
   const closed = data.trip.status === "closed";
   const stops = data.stops;
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
+  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearTimers = useCallback(() => {
+    if (openTimer.current) { clearTimeout(openTimer.current); openTimer.current = null; }
+    if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
+  }, []);
+
+  const hidePreview = useCallback(() => {
+    clearTimers();
+    setPreviewTarget(null);
+  }, [clearTimers]);
+
+  const scheduleClose = useCallback(() => {
+    if (openTimer.current) { clearTimeout(openTimer.current); openTimer.current = null; }
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => setPreviewTarget(null), 140);
+  }, []);
+
+  const keepPreviewOpen = useCallback(() => {
+    if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
+  }, []);
+
+  const showPreview = useCallback((stop: Stop, index: number, element: HTMLElement, meta?: string) => {
+    if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
+    if (openTimer.current) clearTimeout(openTimer.current);
+    const rect = element.getBoundingClientRect();
+    openTimer.current = setTimeout(() => {
+      setPreviewTarget({
+        stop,
+        index,
+        total: stops.length,
+        meta,
+        rect: { top: rect.top, left: rect.left, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
+      });
+    }, 80);
+  }, [stops.length]);
+
+  useEffect(() => () => clearTimers(), [clearTimers]);
+
+  useEffect(() => {
+    if (editing || adding || modeStop || view !== "itinerary") hidePreview();
+  }, [editing, adding, modeStop, view, hidePreview]);
+
+  useEffect(() => {
+    if (!previewTarget) return;
+    const onScroll = () => hidePreview();
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    return () => window.removeEventListener("scroll", onScroll, { capture: true });
+  }, [previewTarget, hidePreview]);
 
   // How far through the trip the group is, drawn as a gradient fill on the rail.
   const progress = useMemo(() => {
@@ -120,6 +171,7 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
               const mode = MODES.find((option) => option.id === modeOf(stop));
               const times = [humanTime(stop.arriveOn), humanTime(stop.departOn)].filter(Boolean).join(" → ");
               const stay = stayLabel(stop);
+              const meta = [times, stay].filter(Boolean).join(" · ") || undefined;
 
               return (
                 <div key={stop.id}>
@@ -128,13 +180,21 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
                     role={closed ? undefined : "button"}
                     tabIndex={closed ? undefined : 0}
                     aria-label={closed ? undefined : `Edit ${stop.name}`}
+                    onPointerEnter={(event) => {
+                      if (event.pointerType !== "touch") showPreview(stop, index, event.currentTarget, meta);
+                    }}
+                    onPointerLeave={(event) => {
+                      if (event.pointerType !== "touch") scheduleClose();
+                    }}
                     onClick={() => {
+                      hidePreview();
                       if (!closed) setEditing(stop);
                     }}
                     onKeyDown={(event) => {
                       if (closed) return;
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
+                        hidePreview();
                         setEditing(stop);
                       }
                     }}
@@ -238,6 +298,12 @@ export default function RouteTab({ data, mutate, onToast }: TabProps) {
           onToast={onToast}
         />
       ) : null}
+
+      <PlacePreviewCard
+        target={previewTarget}
+        onKeepOpen={keepPreviewOpen}
+        onClose={scheduleClose}
+      />
     </div>
   );
 }
