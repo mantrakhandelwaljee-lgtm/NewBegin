@@ -1,0 +1,21 @@
+# Dependencies and outputs
+node_modules/
+.pnp*
+dist/
+build/
+coverage/
+.expo/
+web-build/
+# Local credentials and database
+.env
+.env.*
+!.env.example
+.local/
+.vercel/
+supabase/.temp/
+# Local tooling
+.DS_Store
+Thumbs.db
+.cph/
+.impeccable/
+.taste-skill/
